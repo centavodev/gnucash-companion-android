@@ -1,0 +1,137 @@
+# GnuCash Companion for Android
+
+A native Android app to view and edit your [GnuCash](https://www.gnucash.org/)
+book from your phone — accounts, transactions, receipt OCR, and
+month-by-month reports — while the book itself stays in the cloud.
+
+No local book file, no import/export dance: the app opens the same
+`.gnucash` file your desktop GnuCash uses, and every save is backed up
+first.
+
+> [!WARNING]
+> **Keep desktop GnuCash closed while editing from the app.**
+> GnuCash books are single files with no multi-writer locking. If desktop
+> GnuCash has the book open and saves while (or after) the app edits it,
+> one of the two versions will overwrite the other. The app checks the
+> cloud revision before every save and refuses to overwrite a version it
+> hasn't backed up — you'll be asked to reload or force-save — but the
+> safe habit is simple: **close the book on the desktop before editing on
+> the phone, and close/leave the app before reopening it on the desktop.**
+
+## Opening your book
+
+### Easiest: pick the file from your cloud app (no setup)
+
+1. Make sure your book (e.g. `My Finances.gnucash`) is in Google Drive,
+   Dropbox, OneDrive, or another cloud app installed on the phone.
+   - Tip: if the book lives in Drive's **Computers** backup area
+     (Drive for Desktop's "My Laptop" folder), move/copy it into
+     **My Drive** first — Android's file picker can't see the Computers
+     area.
+2. In the app, tap **"Open book from Drive — no setup"** (Cloud tab).
+3. Search for your book's name in the picker and select the plain
+   `.gnucash` file — not a timestamped copy or a `.backup-…` file. The
+   app warns you if the file you picked looks like a backup.
+4. That's it. The cloud app handles login and sync, the app remembers
+   the book and reopens it automatically on launch, and writes go back
+   to the same cloud file. To switch books later, use the Cloud tab.
+
+Backups on this route are timestamped copies kept on the phone in
+`Android/data/io.github.centavodev.gnucashcompanion/files/backups` (visible in the Files
+app), created before every save.
+
+### Direct cloud connectors (optional)
+
+For backups stored next to the book in the cloud, the app also has
+direct API connectors. These need a one-time developer registration
+because Google/Microsoft/Dropbox require every app to identify itself —
+that's the registration the app's developer normally does once and ships
+inside the app.
+
+- **Google Drive API** — Google Cloud Console → enable Drive API →
+  OAuth consent (External, yourself as test user) → create an **Android**
+  OAuth client for package `io.github.centavodev.gnucashcompanion` with your signing key's
+  SHA-1 → sign in from the app's Cloud tab. Full Drive scope is
+  requested because the book pre-exists in Drive (`drive.file` only
+  covers files the app itself created).
+- **Dropbox** — dropbox.com/developers → create a Full Dropbox app with
+  `files.metadata.read`, `files.content.read`, `files.content.write`,
+  redirect URI `gnucashcompanion://oauth` → paste the App key in the app.
+- **OneDrive** — entra.microsoft.com → app registration (personal
+  accounts), redirect URI `gnucashcompanion://oauth`, permission
+  `Files.ReadWrite` → paste the client ID in the app.
+- **WebDAV** — Nextcloud/ownCloud/etc.: server URL, username, app
+  password. No registration needed.
+- **Folder picker** — any DocumentsProvider that offers folders
+  (Nextcloud, local storage, …): pick the folder containing the book;
+  backups are written into the same folder.
+
+## Backups (constant, by design)
+
+Every save — manual or autosave (~4 seconds after each edit, toggleable):
+
+1. Checks the cloud revision. If the book changed since you opened it,
+   saving stops and you're asked: reload the newest, or force-save yours.
+2. Downloads the current cloud version and stores it as a timestamped
+   backup (`BookName.backup-YYYYMMDD-HHMMSS.gnucash`) **before**
+   overwriting anything.
+3. Only then writes your edited book.
+4. Prunes old backups beyond the keep-limit (default 50, configurable).
+
+Rollback: rename a backup over the book in the cloud, or open the backup
+in desktop GnuCash.
+
+## Features
+
+- **Accounts** — expandable/collapsible tree, search, hide zero-balance
+  accounts, show/hide hidden accounts, long-press to hide an account or
+  whole branch in the app only (the book is untouched). Parent balances
+  are converted into the parent's currency using the book's own price
+  database, and securities are valued at their latest stored price —
+  the same numbers desktop GnuCash shows. Returning from an account
+  restores your exact scroll position.
+- **Transactions** — search, add/edit/delete simple two-split entries.
+  Description autofill from book history: typing shows past
+  descriptions, and picking one fills in its last category accounts and
+  currency. Multi-split/trading transactions keep their splits read-only
+  (description/date editable) so nothing gets mangled.
+- **Photo receipts** — camera or gallery image → on-device ML Kit OCR
+  reads the merchant, total (TOTAL DUE line preferred) and date,
+  prefills the entry, and applies the merchant's last category from the
+  book. Nothing leaves the phone.
+- **Reports** — configurable, savable month-by-month reports: Income vs
+  Expenses, Expenses/Income by category (top N + Other), custom account
+  sets with optional cumulative view, and account balance over time.
+  Choice of currency and 3–36 month period, bar chart, monthly table,
+  CSV export/share.
+- **Navigation** — the Android back gesture steps back one page at a
+  time (transaction → account → account tree) and only exits from the
+  main page. The last book reopens automatically on launch.
+
+## Build
+
+Requirements: JDK 17, Android SDK 34. Gradle 8.7, AGP 8.5.2,
+Kotlin 2.0.20, Jetpack Compose Material 3, minSdk 26.
+
+```sh
+gradle assembleDebug
+# → app/build/outputs/apk/debug/app-debug.apk
+```
+
+The APK is ~58 MB, mostly the on-device ML Kit OCR model.
+
+## Notes & limitations
+
+- Simple two-split transactions are fully editable; complex splits are
+  protected (see above).
+- An existing account's currency can't be changed in the app — use
+  desktop GnuCash for that.
+- Connector tokens are stored in the app's private storage.
+- This is an unofficial companion, not affiliated with the GnuCash
+  project. Your book is your money — the backup-before-every-save design
+  exists so a bad edit is always recoverable, but keep your own backups
+  too.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
