@@ -238,6 +238,7 @@ fun App(state: AppState) {
     var newTxnFor by remember { mutableStateOf<String?>(null) } // account id or "" for generic
     var showNewTxn by remember { mutableStateOf(false) }
     var conflict by remember { mutableStateOf(false) }
+    var confirmReload by remember { mutableStateOf(false) }
     val book = state.book
     BackHandler(enabled = editTxn != null || showNewTxn || selectedAccount != null || tab != 0) {
         when {
@@ -285,13 +286,23 @@ fun App(state: AppState) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg),
                 actions = {
                     if (book != null) {
-                        IconButton(onClick = { state.save("manual") { conflict = true } }, enabled = !state.busy) {
-                            Icon(Icons.Filled.Save, "Save now (backs up first)")
+                        // Manual save (labelled, highlighted when there are unsaved
+                        // changes) and refresh/reload — not a rollback button.
+                        TextButton(onClick = { state.save("manual") { conflict = true } },
+                            enabled = !state.busy) {
+                            Icon(Icons.Filled.Save, "Save now (backs up first)",
+                                tint = if (book.dirty) Color(0xFFF5B84C) else Accent,
+                                modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Save", color = if (book.dirty) Color(0xFFF5B84C) else Accent)
                         }
                         IconButton(onClick = {
-                            val s = state.store; val f = state.file
-                            if (s != null && f != null) state.openBook(s, f)
-                        }, enabled = !state.busy) { Icon(Icons.Filled.Refresh, "Reload from cloud") }
+                            if (book.dirty) confirmReload = true
+                            else {
+                                val s = state.store; val f = state.file
+                                if (s != null && f != null) state.openBook(s, f)
+                            }
+                        }, enabled = !state.busy) { Icon(Icons.Filled.Refresh, "Refresh — reload book from cloud") }
                     }
                 }
             )
@@ -360,6 +371,19 @@ fun App(state: AppState) {
                     Text("Force-save mine", color = Danger)
                 }
             })
+    }
+    if (confirmReload) {
+        AlertDialog(onDismissRequest = { confirmReload = false },
+            title = { Text("Refresh from cloud?") },
+            text = { Text("You have unsaved changes. Refreshing reloads the book from the cloud and discards them. Save first if you want to keep them.") },
+            confirmButton = {
+                Button(onClick = {
+                    confirmReload = false
+                    val s = state.store; val f = state.file
+                    if (s != null && f != null) state.openBook(s, f)
+                }) { Text("Discard & refresh") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReload = false }) { Text("Keep editing") } })
     }
 }
 
@@ -1053,7 +1077,7 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
             try {
                 val r = ReceiptOcr.read(bitmap)
                 if (r.merchant.isNotBlank()) {
-                    val history = book.lastTxnForDescription(r.merchant)
+                    val history = book.lastTxnForDescription(r.merchant, fromId)
                     if (history != null) {
                         applyHistory(history)
                         ocrNote = "Merchant matched “${history.description}” — filled its last category."
@@ -1130,7 +1154,7 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                         label = { Text("Description (autofills last category)") },
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
                     if (simple) {
-                        val suggestions = remember(description) { book.descriptionSuggestions(description) }
+                        val suggestions = remember(description, fromId) { book.descriptionSuggestions(description, accountId = fromId) }
                             .filter { !it.description.equals(description, true) }
                         suggestions.forEach { t ->
                             val toName = t.splits.firstOrNull { it.value.signum() > 0 }

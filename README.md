@@ -132,6 +132,16 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
   exists so a bad edit is always recoverable, but keep your own backups
   too.
 
+## Changelog
+
+- **1.0.1** — Description suggestions in the new-transaction editor are
+  now filtered to previous transactions on the selected source (From)
+  account; no suggestion is offered for a description never used on that
+  account. Top bar: labelled manual **Save** button (highlighted when
+  there are unsaved changes) and refresh/reload now asks before
+  discarding unsaved changes.
+- **1.0** — First public release.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

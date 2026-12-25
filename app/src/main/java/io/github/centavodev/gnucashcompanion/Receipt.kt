@@ -115,25 +115,40 @@ object ReceiptOcr {
     }
 }
 
-/** Last transaction in the book with this description (or containing the merchant). */
-fun Book.lastTxnForDescription(query: String): Txn? {
+/**
+ * Last transaction in the book with this description (or containing the merchant).
+ * When [accountId] is given (a source account is already selected), only
+ * transactions with a split to/from that account are considered.
+ */
+fun Book.lastTxnForDescription(query: String, accountId: String? = null): Txn? {
     val q = query.trim().lowercase()
     if (q.length < 2) return null
-    return txns.filter { it.simple }
+    val pool = txns.filter {
+        it.simple && (accountId == null || it.splits.any { s -> s.accountId == accountId })
+    }
+    return pool
         .sortedByDescending { it.date }
         .firstOrNull { it.description.lowercase() == q }
-        ?: txns.filter { it.simple }.sortedByDescending { it.date }
+        ?: pool.sortedByDescending { it.date }
             .firstOrNull {
                 it.description.lowercase().contains(q) || q.contains(it.description.lowercase())
             }
 }
 
-/** Distinct descriptions matching the typed text, most recently used first. */
-fun Book.descriptionSuggestions(query: String, limit: Int = 8): List<Txn> {
+/**
+ * Distinct descriptions matching the typed text, most recently used first.
+ * When [accountId] is given (a source account is already selected), only
+ * previous transactions with a split to/from that account are suggested,
+ * so no suggestion is offered for a description never used on that account.
+ */
+fun Book.descriptionSuggestions(query: String, limit: Int = 8, accountId: String? = null): List<Txn> {
     val q = query.trim().lowercase()
     if (q.length < 2) return emptyList()
     val seen = mutableSetOf<String>()
-    return txns.filter { it.simple && it.description.lowercase().contains(q) }
+    return txns.filter {
+            it.simple && it.description.lowercase().contains(q) &&
+                (accountId == null || it.splits.any { s -> s.accountId == accountId })
+        }
         .sortedByDescending { it.date }
         .filter { seen.add(it.description.lowercase()) }
         .take(limit)
