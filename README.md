@@ -134,6 +134,21 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.0.3** — Fixed Refresh sometimes not refreshing or crashing the
+  app (after which it refreshed on reopen): the old book is now
+  released before the refreshed one is parsed, parsing streams instead
+  of holding the decompressed XML next to the DOM, out-of-memory is
+  caught and reported instead of crashing, the cloud provider is asked
+  to refresh its cached copy before reading, and a refresh that
+  downloads the identical version says "already up to date" (with a
+  Drive-sync hint) instead of silently re-parsing.
+- **1.0.2** — Fixed the orange "Unsaved changes" banner sometimes
+  getting stuck: an autosave that hit a newer cloud version or a
+  transient failure now surfaces (reload/force dialog, honest banner
+  text, bounded retry) instead of silently giving up; a save requested
+  while another save/open is in flight is queued instead of dropped;
+  and edits made while a save is uploading stay marked unsaved until
+  they are actually saved.
 - **1.0.1** — Description suggestions in the new-transaction editor are
   now filtered to previous transactions on the selected source (From)
   account; no suggestion is offered for a description never used on that

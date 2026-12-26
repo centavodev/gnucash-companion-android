@@ -80,7 +80,16 @@ class Book(val doc: Document, var gzipped: Boolean) {
     val txns = mutableListOf<Txn>()
     /** Latest price per (commodity, currency) from the book's price DB. */
     val prices = HashMap<Pair<String, String>, BigDecimal>()
+    /** True only while in-memory edits have not been uploaded. Mutations go
+     *  through markDirty(); a save clears it via markSaved(generation) only
+     *  if nothing was edited after the snapshot it uploaded, so an edit made
+     *  while a save was in flight can never be silently marked saved. */
     var dirty = false
+        private set
+    var editGeneration = 0
+        private set
+    fun markDirty() { dirty = true; editGeneration++ }
+    fun markSaved(generation: Int) { if (editGeneration == generation) dirty = false }
 
     private val bookEl: Element get() = doc.documentElement.children("book").first()
 
@@ -272,7 +281,7 @@ class Book(val doc: Document, var gzipped: Boolean) {
             splitsEl.appendChild(newSplitEl(toId, amount, memo))
             splitsEl.appendChild(newSplitEl(fromId, amount.negate(), memo))
             bookEl.appendChild(el)
-            reload(); dirty = true; updateCountData()
+            reload(); markDirty(); updateCountData()
             return txns.last { it.description == description && it.date == date }
         } else {
             val el = existing.el
@@ -290,7 +299,7 @@ class Book(val doc: Document, var gzipped: Boolean) {
                 if (memo.isNotBlank()) setText(s.el, NS_SPLIT, "split", "memo", memo)
             }
             upd(pos, toId, amount); upd(neg, fromId, amount.negate())
-            reload(); dirty = true
+            reload(); markDirty()
             return txns.first { it.id == existing.id }
         }
     }
@@ -300,17 +309,19 @@ class Book(val doc: Document, var gzipped: Boolean) {
         dateEl(t.el, "date-posted", date)
         t.el.child("slots")?.children("slot")?.firstOrNull { it.childText("key") == "date-posted" }
             ?.child("value")?.child("gdate")?.let { it.textContent = date.toString() }
-        reload(); dirty = true
+        reload(); markDirty()
     }
 
     fun deleteTxn(t: Txn) {
         t.el.parentNode?.removeChild(t.el)
-        reload(); dirty = true; updateCountData()
+        reload(); markDirty(); updateCountData()
     }
 
     fun setHidden(ids: Collection<String>, hidden: Boolean) {
+        var changed = false
         for (id in ids) {
             val a = accounts[id] ?: continue
+            if (a.hidden != hidden) changed = true
             a.hidden = hidden
             var slots = a.el.child("slots")
             if (slots == null) {
@@ -325,7 +336,7 @@ class Book(val doc: Document, var gzipped: Boolean) {
             }
             slot.child("value")?.textContent = if (hidden) "true" else "false"
         }
-        dirty = true
+        if (changed) markDirty()
     }
 
     fun upsertAccount(existing: Account?, name: String, type: String, parentId: String?,
@@ -345,7 +356,7 @@ class Book(val doc: Document, var gzipped: Boolean) {
             // insert before first transaction to keep GnuCash's usual ordering
             val firstTxn = bookEl.children("transaction").firstOrNull()
             if (firstTxn != null) bookEl.insertBefore(el, firstTxn) else bookEl.appendChild(el)
-            reload(); dirty = true; updateCountData()
+            reload(); markDirty(); updateCountData()
             return accounts[id]!!
         } else {
             val el = existing.el
@@ -353,7 +364,7 @@ class Book(val doc: Document, var gzipped: Boolean) {
             if (!existing.isRoot) setText(el, NS_ACT, "act", "type", type)
             if (parentId != null && parentId != existing.id)
                 setText(el, NS_ACT, "act", "parent", parentId, mapOf("type" to "guid"))
-            reload(); dirty = true
+            reload(); markDirty()
             return accounts[existing.id]!!
         }
     }
@@ -367,7 +378,7 @@ class Book(val doc: Document, var gzipped: Boolean) {
 
     fun deleteAccount(a: Account) {
         a.el.parentNode?.removeChild(a.el)
-        reload(); dirty = true; updateCountData()
+        reload(); markDirty(); updateCountData()
     }
 
     fun serialize(): ByteArray {
@@ -387,10 +398,15 @@ class Book(val doc: Document, var gzipped: Boolean) {
     companion object {
         fun parse(bytes: ByteArray): Book {
             val gz = bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()
-            val xml = if (gz) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
+            // Stream straight into the DOM parser: never materialise the
+            // decompressed XML (10+ MB for a real book) as a second copy
+            // next to the DOM — that doubled peak heap on refresh and
+            // could OOM-crash the app while the old book was still held.
+            val input = if (gz) GZIPInputStream(ByteArrayInputStream(bytes))
+                        else ByteArrayInputStream(bytes)
             val f = DocumentBuilderFactory.newInstance()
             f.isNamespaceAware = true
-            val doc = f.newDocumentBuilder().parse(ByteArrayInputStream(xml))
+            val doc = input.use { f.newDocumentBuilder().parse(it) }
             return Book(doc, gz)
         }
     }

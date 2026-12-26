@@ -104,63 +104,168 @@ class AppState(val prefs: Prefs) {
     }
     val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var autosaveJob: Job? = null
+    /** Set when a save is requested while another save/open is in flight;
+     *  drained when that operation finishes instead of being dropped. */
+    private var pendingSave = false
+    private var saveRetries = 0
+    /** Cloud version moved since open; UI shows the reload/force dialog. */
+    var conflict by mutableStateOf(false)
+    /** Last save attempt failed or conflicted; banner must not claim "autosaving". */
+    var saveFailed by mutableStateOf(false)
+    /** SHA-256 of the book bytes currently open (or last uploaded by us).
+     *  A refresh whose download hashes identically is already up to date:
+     *  skip the re-parse entirely instead of rebuilding a 10 MB DOM. */
+    private var openHash: String? = null
 
     fun touch() { version++ }
 
-    fun openBook(store: CloudStore, f: CloudFile) {
-        busy = true; status = "Downloading ${f.name} from ${store.label}…"
+    private fun hashOf(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    /** Refresh = re-open the current file. Feedback even when busy, so a
+     *  tap during a save never looks like "refresh does nothing". */
+    fun refresh() {
+        val s = store; val f = file
+        if (s == null || f == null) { status = "No book open to refresh."; return }
+        if (busy) { status = "Wait — a save/open is still in progress, then tap Refresh again."; return }
+        openBook(s, f, refreshing = true)
+    }
+
+    fun openBook(store: CloudStore, f: CloudFile, refreshing: Boolean = false) {
+        if (busy) {
+            status = "Wait — a save/open is still in progress, then try again."
+            return
+        }
+        autosaveJob?.cancel(); pendingSave = false
+        busy = true
+        status = if (refreshing) "Refreshing ${f.name} from ${store.label}…"
+                 else "Downloading ${f.name} from ${store.label}…"
         scope.launch {
             try {
+                // Download first, while the old book is still usable if the
+                // provider fails; only release it once we must parse.
                 val (bytes, rev) = store.download(f)
-                val b = withContext(Dispatchers.Default) { Book.parse(bytes) }
+                val hash = withContext(Dispatchers.Default) { hashOf(bytes) }
+                val sameFile = this@AppState.file?.id == f.id &&
+                    this@AppState.store?.label == store.label
+                if (refreshing && sameFile && book != null && hash == openHash && !book!!.dirty) {
+                    revision = rev; conflict = false; saveFailed = false
+                    status = "Already up to date — ${store.label} returned the same version. " +
+                        "If you just changed the book elsewhere, the Drive app may not have " +
+                        "synced it to this phone yet; wait a moment and tap Refresh again."
+                    touch()
+                    return@launch
+                }
+                // Release the old DOM before parsing the new one: holding
+                // both (each tens of MB of DOM for a real book) is what
+                // OOM-crashed refresh; after a force-close only one copy
+                // was parsed, which is why it "refreshed after the crash".
+                book = null
+                val b = try {
+                    withContext(Dispatchers.Default) { Book.parse(bytes) }
+                } catch (oom: OutOfMemoryError) {
+                    System.gc()
+                    withContext(Dispatchers.Default) { Book.parse(bytes) }
+                }
                 this@AppState.store = store; file = f; book = b; revision = rev
+                openHash = hash
+                conflict = false; saveFailed = false; saveRetries = 0
                 prefs.put("lastProvider", store.label); prefs.put("lastFileId", f.id)
                 prefs.put("lastFileName", f.name); prefs.put("lastFilePath", f.path)
                 prefs.put("lastFileParent", f.parentId)
-                status = "Opened ${f.name} · ${b.accounts.size} accounts · ${b.txns.size} transactions"
+                status = (if (refreshing) "Refreshed" else "Opened") +
+                    " ${f.name} · ${b.accounts.size} accounts · ${b.txns.size} transactions"
                 touch()
-            } catch (e: Exception) { status = "Open failed: ${e.message}" }
-            busy = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Throwable, not Exception: OutOfMemoryError used to escape
+                // this handler and crash the app on refresh.
+                status = (if (refreshing) "Refresh" else "Open") +
+                    " failed: ${e.message ?: e.javaClass.simpleName}. " +
+                    if (book == null) "Tap Refresh to try again — your book file is untouched."
+                    else "Still showing the previous version."
+            } finally {
+                busy = false
+            }
         }
     }
 
     /** Every save: check remote revision, upload a timestamped backup of the CURRENT remote
-     *  version first, then overwrite. Never overwrites a version we haven't backed up. */
-    fun save(reason: String, force: Boolean = false, onConflict: () -> Unit = {}) {
+     *  version first, then overwrite. Never overwrites a version we haven't backed up.
+     *
+     *  Dirty-flag lifecycle (the stuck orange banner): a save requested while
+     *  busy is queued, not dropped; a conflict/failure surfaces (dialog /
+     *  banner state + bounded retry) instead of leaving "autosaving" up
+     *  forever with nothing scheduled; success clears dirty only for the
+     *  edit generation actually uploaded. */
+    fun save(reason: String, force: Boolean = false) {
         val b = book ?: return; val s = store ?: return; val f = file ?: return
-        if (busy) return
+        if (busy) { pendingSave = true; return }
+        if (!force && !b.dirty) { status = "Already saved in ${s.label}."; return }
         busy = true; status = "Saving ($reason)…"
         scope.launch {
+            var succeeded = false
             try {
                 val remoteRev = s.revision(f)
                 if (!force && revision != null && remoteRev != null && remoteRev != revision) {
-                    busy = false
+                    saveFailed = true; conflict = true
                     status = "⚠ Book changed in ${s.label} since you opened it. Not saved."
-                    onConflict(); return@launch
+                    return@launch
                 }
                 // 1) backup the version currently in the cloud
                 val (remoteBytes, _) = s.download(f)
                 val keep = prefs.getInt("backupKeep", 50)
                 val backup = s.backup(f, remoteBytes, keep)
                 lastBackup = backup
-                // 2) upload the edited book
+                // 2) upload the edited book (snapshot generation first)
+                val generation = b.editGeneration
                 val bytes = withContext(Dispatchers.Default) { b.serialize() }
-                revision = s.upload(f, bytes) ?: s.revision(f)
-                b.dirty = false; touch()
-                status = "Saved to ${s.label} · backup: $backup"
-            } catch (e: Exception) {
-                status = "Save failed: ${e.message}. Your edits are still in the app — try Save again."
+                val newRevision = s.upload(f, bytes) ?: s.revision(f)
+                if (book === b) {
+                    revision = newRevision
+                    openHash = hashOf(bytes)
+                    b.markSaved(generation)
+                    saveFailed = false; saveRetries = 0; succeeded = true
+                    status = if (b.dirty) "Saved to ${s.label} · newer edits still unsaved"
+                             else "Saved to ${s.label} · backup: $backup"
+                    touch()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                saveFailed = true
+                status = "Save failed: ${e.message ?: e.javaClass.simpleName}. Your edits are still in the app — try Save again."
+                // Bounded retry for transient failures (e.g. Drive sync lag);
+                // conflicts are not retried, they need the dialog choice.
+                if (prefs.getBool("autosave", true) && saveRetries < 3 && book === b && b.dirty) {
+                    saveRetries++
+                    scheduleAutosave(15_000)
+                }
+            } finally {
+                busy = false
+                if (succeeded && book === b && b.dirty) scheduleAutosave(1_000)
+                if (pendingSave) {
+                    pendingSave = false
+                    if (succeeded && book?.dirty == true) save("autosave")
+                }
             }
-            busy = false
+        }
+    }
+
+    private fun scheduleAutosave(delayMs: Long) {
+        autosaveJob?.cancel()
+        autosaveJob = scope.launch {
+            delay(delayMs)
+            if (book?.dirty == true) save("autosave")
         }
     }
 
     fun edited() {
         touch()
-        if (prefs.getBool("autosave", true)) {
-            autosaveJob?.cancel()
-            autosaveJob = scope.launch { delay(4000); if (book?.dirty == true) save("autosave") }
-        }
+        saveRetries = 0
+        if (prefs.getBool("autosave", true)) scheduleAutosave(4_000)
     }
 }
 
@@ -237,7 +342,6 @@ fun App(state: AppState) {
     var editTxn by remember { mutableStateOf<Txn?>(null) }
     var newTxnFor by remember { mutableStateOf<String?>(null) } // account id or "" for generic
     var showNewTxn by remember { mutableStateOf(false) }
-    var conflict by remember { mutableStateOf(false) }
     var confirmReload by remember { mutableStateOf(false) }
     val book = state.book
     BackHandler(enabled = editTxn != null || showNewTxn || selectedAccount != null || tab != 0) {
@@ -249,6 +353,10 @@ fun App(state: AppState) {
         }
     }
     val ctx = LocalContext.current
+    // A refreshed book is a new object graph: drop any editor holding
+    // transaction objects from the previous copy. selectedAccount is a
+    // GUID, stable across refresh, so navigation position is kept.
+    LaunchedEffect(state.book) { editTxn = null; showNewTxn = false }
     LaunchedEffect(Unit) {
         if (state.book == null) {
             val uri = state.prefs.get("safFileUri")
@@ -274,6 +382,8 @@ fun App(state: AppState) {
                             when {
                                 state.busy -> "Working…"
                                 book == null -> "Connect a cloud account to open your book"
+                                book.dirty && state.conflict -> "Unsaved changes · cloud version is newer"
+                                book.dirty && state.saveFailed -> "Unsaved changes · save failed — tap Save"
                                 book.dirty -> "Unsaved changes" + if (state.prefs.getBool("autosave", true)) " · autosaving" else ""
                                 else -> "Saved in ${state.store?.label ?: ""}" +
                                     if (state.lastBackup.isNotBlank()) " · last backup ${state.lastBackup}" else ""
@@ -288,7 +398,7 @@ fun App(state: AppState) {
                     if (book != null) {
                         // Manual save (labelled, highlighted when there are unsaved
                         // changes) and refresh/reload — not a rollback button.
-                        TextButton(onClick = { state.save("manual") { conflict = true } },
+                        TextButton(onClick = { state.save("manual") },
                             enabled = !state.busy) {
                             Icon(Icons.Filled.Save, "Save now (backs up first)",
                                 tint = if (book.dirty) Color(0xFFF5B84C) else Accent,
@@ -296,13 +406,12 @@ fun App(state: AppState) {
                             Spacer(Modifier.width(4.dp))
                             Text("Save", color = if (book.dirty) Color(0xFFF5B84C) else Accent)
                         }
+                        // Always enabled: a tap while busy gets a status
+                        // explanation instead of silently doing nothing.
                         IconButton(onClick = {
-                            if (book.dirty) confirmReload = true
-                            else {
-                                val s = state.store; val f = state.file
-                                if (s != null && f != null) state.openBook(s, f)
-                            }
-                        }, enabled = !state.busy) { Icon(Icons.Filled.Refresh, "Refresh — reload book from cloud") }
+                            if (book.dirty && !state.busy) confirmReload = true
+                            else state.refresh()
+                        }) { Icon(Icons.Filled.Refresh, "Refresh — reload book from cloud") }
                     }
                 }
             )
@@ -338,6 +447,16 @@ fun App(state: AppState) {
                     fontSize = 13.sp, color = Muted)
             }
             when {
+                // Old book is released while the refreshed one parses;
+                // show progress, not the connect screen, in between.
+                book == null && state.busy -> Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Accent)
+                    Spacer(Modifier.height(16.dp))
+                    Text(state.status.ifBlank { "Loading book…" }, color = Muted)
+                }
                 book == null -> ConnectScreen(state)
                 selectedAccount != null -> AccountScreen(state, selectedAccount!!,
                     onBack = { selectedAccount = null },
@@ -355,19 +474,19 @@ fun App(state: AppState) {
         TxnEditor(state, null, newTxnFor?.takeIf { it.isNotBlank() }) { showNewTxn = false }
     }
     editTxn?.let { t -> if (book != null) TxnEditor(state, t, null) { editTxn = null } }
-    if (conflict) {
-        AlertDialog(onDismissRequest = { conflict = false },
+    if (state.conflict) {
+        AlertDialog(onDismissRequest = { state.conflict = false },
             title = { Text("Book changed in the cloud") },
             text = { Text("Someone (or GnuCash on your PC) saved a newer version since you opened it.\n\nReload to get the newest version (your unsaved edits here are lost), or force-save yours — a backup of the cloud version is made first either way.") },
             confirmButton = {
                 TextButton(onClick = {
-                    conflict = false
+                    state.conflict = false
                     val s = state.store; val f = state.file
-                    if (s != null && f != null) state.openBook(s, f)
+                    if (s != null && f != null) state.openBook(s, f, refreshing = true)
                 }) { Text("Reload newest") }
             },
             dismissButton = {
-                TextButton(onClick = { conflict = false; state.save("force", force = true) }) {
+                TextButton(onClick = { state.conflict = false; state.save("force", force = true) }) {
                     Text("Force-save mine", color = Danger)
                 }
             })
@@ -380,7 +499,7 @@ fun App(state: AppState) {
                 Button(onClick = {
                     confirmReload = false
                     val s = state.store; val f = state.file
-                    if (s != null && f != null) state.openBook(s, f)
+                    if (s != null && f != null) state.openBook(s, f, refreshing = true)
                 }) { Text("Discard & refresh") }
             },
             dismissButton = { TextButton(onClick = { confirmReload = false }) { Text("Keep editing") } })
@@ -651,6 +770,7 @@ fun BackupSettings(state: AppState) {
             }
             Switch(checked = autosave, onCheckedChange = {
                 autosave = it; state.prefs.putBool("autosave", it)
+                if (it && state.book?.dirty == true) state.edited()
             })
         }
         Spacer(Modifier.height(8.dp))

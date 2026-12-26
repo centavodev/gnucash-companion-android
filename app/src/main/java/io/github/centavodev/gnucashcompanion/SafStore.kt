@@ -48,6 +48,9 @@ class SafStore(private val ctx: Context, private val treeUri: Uri) : CloudStore 
     }
 
     override suspend fun download(f: CloudFile): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
+        // Ask the provider to refresh its cached copy first (see
+        // SafFileStore); best-effort, fresh stream below is what counts.
+        try { ctx.contentResolver.refresh(Uri.parse(f.id), null, null) } catch (e: Exception) { }
         val bytes = ctx.contentResolver.openInputStream(Uri.parse(f.id))?.use { it.readBytes() }
             ?: throw Exception("Couldn't open ${f.name}. Re-pick the folder in the Cloud tab.")
         bytes to revision(f)

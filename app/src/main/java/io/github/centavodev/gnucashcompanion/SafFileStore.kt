@@ -27,6 +27,11 @@ class SafFileStore(private val ctx: Context, private val uri: Uri, private val d
     }
 
     override suspend fun download(f: CloudFile): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
+        // Ask the provider (Drive app) to refresh its cached copy first;
+        // without this, openInputStream can hand back a stale local copy
+        // and Refresh looks like it did nothing. Best-effort: some
+        // providers ignore/throw, the fresh stream below is what counts.
+        try { ctx.contentResolver.refresh(uri, null, null) } catch (e: Exception) { }
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw Exception("Couldn't open $displayName. Pick it again in the Cloud tab.")
         bytes to revision(f)
