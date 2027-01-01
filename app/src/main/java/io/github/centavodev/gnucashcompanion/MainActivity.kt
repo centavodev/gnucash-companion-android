@@ -19,10 +19,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -34,12 +36,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
@@ -52,12 +58,49 @@ import java.time.format.DateTimeFormatter
 import java.util.Currency
 import java.util.Locale
 
-val Bg = Color(0xFF0F1419)
-val Card = Color(0xFF1A222C)
-val Accent = Color(0xFF2DD4A7)
-val Accent2 = Color(0xFF5B8DEF)
-val Danger = Color(0xFFF26D6D)
-val Muted = Color(0xFF93A4B5)
+/** Ledger Mint palette (reskin). Warm-paper light theme, deep green-ink
+ *  dark theme; the mint accent is kept from the original identity. */
+data class LedgerPalette(
+    val background: Color, val surface: Color, val surfaceVariant: Color,
+    val ink: Color, val muted: Color,
+    val primary: Color, val onPrimary: Color,
+    val primaryContainer: Color, val onPrimaryContainer: Color,
+    val secondary: Color, val warning: Color, val warningContainer: Color,
+    val danger: Color, val divider: Color
+)
+val LightLedger = LedgerPalette(
+    background = Color(0xFFF7F5EF), surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFEFEBE0), ink = Color(0xFF17211D),
+    muted = Color(0xFF5C6B64), primary = Color(0xFF087F5B),
+    onPrimary = Color(0xFFFFFFFF), primaryContainer = Color(0xFFCFF3E2),
+    onPrimaryContainer = Color(0xFF06402D), secondary = Color(0xFF3567C9),
+    warning = Color(0xFF9A6200), warningContainer = Color(0xFFFFF0C2),
+    danger = Color(0xFFB3261E), divider = Color(0xFFE3DED0)
+)
+val DarkLedger = LedgerPalette(
+    background = Color(0xFF0E1513), surface = Color(0xFF17211E),
+    surfaceVariant = Color(0xFF1E2B27), ink = Color(0xFFEAF3EF),
+    muted = Color(0xFFA8BBB3), primary = Color(0xFF2DD4A7),
+    onPrimary = Color(0xFF052E22), primaryContainer = Color(0xFF0C3B2E),
+    onPrimaryContainer = Color(0xFFCFF3E2), secondary = Color(0xFF8FB2F5),
+    warning = Color(0xFFF5C15C), warningContainer = Color(0xFF3A2E10),
+    danger = Color(0xFFFF8A80), divider = Color(0xFF26332E)
+)
+val LocalLedger = staticCompositionLocalOf { DarkLedger }
+
+// Theme-aware colour names kept from the original code so every screen
+// follows the selected Ledger Mint theme without per-screen rewrites.
+val Bg: Color @Composable get() = LocalLedger.current.background
+val Card: Color @Composable get() = LocalLedger.current.surface
+val Accent: Color @Composable get() = LocalLedger.current.primary
+val OnAccent: Color @Composable get() = LocalLedger.current.onPrimary
+val Accent2: Color @Composable get() = LocalLedger.current.secondary
+val Danger: Color @Composable get() = LocalLedger.current.danger
+val Muted: Color @Composable get() = LocalLedger.current.muted
+val Warning: Color @Composable get() = LocalLedger.current.warning
+val WarningContainer: Color @Composable get() = LocalLedger.current.warningContainer
+val Tonal: Color @Composable get() = LocalLedger.current.surfaceVariant
+val DividerColor: Color @Composable get() = LocalLedger.current.divider
 val ChartColors = listOf(
     Color(0xFF2DD4A7), Color(0xFFF26D6D), Color(0xFF5B8DEF), Color(0xFFF5B84C),
     Color(0xFFB388FF), Color(0xFF4CD0E0), Color(0xFFFF8A65), Color(0xFFAED581),
@@ -71,6 +114,31 @@ fun money(v: BigDecimal, currency: String = "PHP"): String {
     }
     val neg = v.signum() < 0
     return (if (neg) "-" else "") + sym + nf.format(v.abs())
+}
+
+/** Signed variant: sign is always shown, never colour alone. */
+fun signedMoney(v: BigDecimal, currency: String = "PHP"): String =
+    (if (v.signum() > 0) "+" else "") + money(v, currency)
+
+fun currencySymbol(currency: String): String = when (currency) {
+    "PHP" -> "₱"; "BRL" -> "R$"; "USD" -> "$"; "EUR" -> "€"; else -> currency
+}
+
+fun accountTypeLabel(type: String): String = when (type) {
+    "BANK" -> "Bank"; "CASH" -> "Cash"; "ASSET" -> "Asset"
+    "CREDIT" -> "Credit card"; "LIABILITY" -> "Liability"
+    "INCOME" -> "Income"; "EXPENSE" -> "Expense"; "EQUITY" -> "Equity"
+    "STOCK" -> "Investment"; "MUTUAL" -> "Mutual fund"
+    else -> type.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+/** Money figures with tabular numerals so columns never jitter. */
+@Composable
+fun MoneyText(text: String, modifier: Modifier = Modifier,
+              color: Color = Color.Unspecified, fontWeight: FontWeight? = null,
+              fontSize: TextUnit = TextUnit.Unspecified) {
+    Text(text, modifier = modifier, color = color, fontWeight = fontWeight,
+        fontSize = fontSize, style = TextStyle(fontFeatureSettings = "tnum"))
 }
 
 class Prefs(ctx: Context) {
@@ -95,7 +163,10 @@ class AppState(val prefs: Prefs) {
     val accountsListState = androidx.compose.foundation.lazy.LazyListState()
     var accountsQuery by mutableStateOf("")
     var accountsExpanded by mutableStateOf<Set<String>?>(null)
-    var accountsShowHidden by mutableStateOf(false)
+    var accountsShowHidden by mutableStateOf(prefs.getBool("showHidden", false))
+    /** Appearance: "system" (default), "light" or "dark". */
+    var themeMode by mutableStateOf(prefs.get("themeMode").ifBlank { "system" })
+    fun updateThemeMode(mode: String) { themeMode = mode; prefs.put("themeMode", mode) }
     var appHidden by mutableStateOf(prefs.get("appHiddenIds").split(",").filter { it.isNotBlank() }.toSet())
     fun setAppHidden(ids: Collection<String>, hide: Boolean) {
         appHidden = if (hide) appHidden + ids else appHidden - ids.toSet()
@@ -289,13 +360,43 @@ class MainActivity : ComponentActivity() {
         state = AppState(Prefs(this))
         handleOAuthRedirect(intent)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Accent, background = Bg, surface = Card,
-                    onBackground = Color(0xFFE8EEF4), onSurface = Color(0xFFE8EEF4),
-                    onPrimary = Color(0xFF06231B), error = Danger
-                )
-            ) { App(state) }
+            val dark = when (state.themeMode) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
+            }
+            val palette = if (dark) DarkLedger else LightLedger
+            val scheme = if (dark) darkColorScheme(
+                primary = palette.primary, onPrimary = palette.onPrimary,
+                primaryContainer = palette.primaryContainer,
+                onPrimaryContainer = palette.onPrimaryContainer,
+                secondary = palette.secondary, background = palette.background,
+                onBackground = palette.ink, surface = palette.surface,
+                onSurface = palette.ink, surfaceVariant = palette.surfaceVariant,
+                onSurfaceVariant = palette.muted, error = palette.danger,
+                outlineVariant = palette.divider
+            ) else lightColorScheme(
+                primary = palette.primary, onPrimary = palette.onPrimary,
+                primaryContainer = palette.primaryContainer,
+                onPrimaryContainer = palette.onPrimaryContainer,
+                secondary = palette.secondary, background = palette.background,
+                onBackground = palette.ink, surface = palette.surface,
+                onSurface = palette.ink, surfaceVariant = palette.surfaceVariant,
+                onSurfaceVariant = palette.muted, error = palette.danger,
+                outlineVariant = palette.divider
+            )
+            CompositionLocalProvider(LocalLedger provides palette) {
+                MaterialTheme(
+                    colorScheme = scheme,
+                    shapes = Shapes(
+                        extraSmall = RoundedCornerShape(8.dp),
+                        small = RoundedCornerShape(12.dp),
+                        medium = RoundedCornerShape(16.dp),
+                        large = RoundedCornerShape(20.dp),
+                        extraLarge = RoundedCornerShape(24.dp)
+                    )
+                ) { Surface(color = palette.background) { App(state) } }
+            }
         }
     }
     override fun onNewIntent(intent: Intent) {
@@ -343,11 +444,16 @@ fun App(state: AppState) {
     var newTxnFor by remember { mutableStateOf<String?>(null) } // account id or "" for generic
     var showNewTxn by remember { mutableStateOf(false) }
     var confirmReload by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     val book = state.book
-    BackHandler(enabled = editTxn != null || showNewTxn || selectedAccount != null || tab != 0) {
+    BackHandler(enabled = editTxn != null || showNewTxn || showAbout || showSettings ||
+        selectedAccount != null || tab != 0) {
         when {
             editTxn != null -> editTxn = null
             showNewTxn -> showNewTxn = false
+            showAbout -> showAbout = false
+            showSettings -> showSettings = false
             selectedAccount != null -> selectedAccount = null
             tab != 0 -> tab = 0
         }
@@ -378,19 +484,38 @@ fun App(state: AppState) {
                     Column {
                         Text(state.file?.name ?: "GnuCash Companion", fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp)
-                        Text(
-                            when {
-                                state.busy -> "Working…"
-                                book == null -> "Connect a cloud account to open your book"
-                                book.dirty && state.conflict -> "Unsaved changes · cloud version is newer"
-                                book.dirty && state.saveFailed -> "Unsaved changes · save failed — tap Save"
-                                book.dirty -> "Unsaved changes" + if (state.prefs.getBool("autosave", true)) " · autosaving" else ""
-                                else -> "Saved in ${state.store?.label ?: ""}" +
-                                    if (state.lastBackup.isNotBlank()) " · last backup ${state.lastBackup}" else ""
-                            },
-                            fontSize = 12.sp, color = if (book?.dirty == true) Color(0xFFF5B84C) else Muted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
+                        // Sync status pill: icon + words, amber only when
+                        // the book needs attention (unsaved/conflict/failed).
+                        val needsAttention = book?.dirty == true
+                        Surface(shape = RoundedCornerShape(50),
+                            color = if (needsAttention) WarningContainer else Tonal,
+                            modifier = Modifier.padding(top = 3.dp)) {
+                            Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(when {
+                                    state.busy -> Icons.Filled.Sync
+                                    needsAttention -> Icons.Filled.WarningAmber
+                                    book == null -> Icons.Filled.Cloud
+                                    else -> Icons.Filled.CloudDone
+                                }, null, Modifier.size(13.dp),
+                                    tint = if (needsAttention) Warning else Accent)
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    when {
+                                        state.busy -> "Working…"
+                                        book == null -> "Open your book to get started"
+                                        book.dirty && state.conflict -> "Unsaved · cloud version is newer"
+                                        book.dirty && state.saveFailed -> "Unsaved · save failed — tap Save"
+                                        book.dirty -> "Unsaved changes" + if (state.prefs.getBool("autosave", true)) " · autosaving" else ""
+                                        else -> "Saved in ${state.store?.label ?: ""}" +
+                                            if (state.lastBackup.isNotBlank()) " · backup ${state.lastBackup}" else ""
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (needsAttention) Warning else Muted,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg),
@@ -401,10 +526,10 @@ fun App(state: AppState) {
                         TextButton(onClick = { state.save("manual") },
                             enabled = !state.busy) {
                             Icon(Icons.Filled.Save, "Save now (backs up first)",
-                                tint = if (book.dirty) Color(0xFFF5B84C) else Accent,
+                                tint = if (book.dirty) Warning else Accent,
                                 modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Save", color = if (book.dirty) Color(0xFFF5B84C) else Accent)
+                            Text("Save", color = if (book.dirty) Warning else Accent)
                         }
                         // Always enabled: a tap while busy gets a status
                         // explanation instead of silently doing nothing.
@@ -412,6 +537,9 @@ fun App(state: AppState) {
                             if (book.dirty && !state.busy) confirmReload = true
                             else state.refresh()
                         }) { Icon(Icons.Filled.Refresh, "Refresh — reload book from cloud") }
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Filled.Settings, "Settings")
                     }
                 }
             )
@@ -421,32 +549,47 @@ fun App(state: AppState) {
                 listOf("Accounts" to Icons.Filled.AccountBalanceWallet,
                     "Transactions" to Icons.Filled.List,
                     "Reports" to Icons.Filled.BarChart,
-                    "Cloud" to Icons.Filled.Cloud).forEachIndexed { i, (label, icon) ->
-                    NavigationBarItem(selected = tab == i, onClick = { tab = i; selectedAccount = null },
+                    "Book" to Icons.Filled.MenuBook).forEachIndexed { i, (label, icon) ->
+                    NavigationBarItem(selected = tab == i && !showSettings && !showAbout,
+                        onClick = { tab = i; selectedAccount = null; showSettings = false; showAbout = false },
                         icon = { Icon(icon, label) }, label = { Text(label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Accent, selectedTextColor = Accent,
-                            indicatorColor = Accent.copy(alpha = 0.15f), unselectedIconColor = Muted,
+                            selectedIconColor = LocalLedger.current.onPrimaryContainer,
+                            selectedTextColor = Accent,
+                            indicatorColor = LocalLedger.current.primaryContainer,
+                            unselectedIconColor = Muted,
                             unselectedTextColor = Muted))
                 }
             }
         },
         floatingActionButton = {
-            if (book != null && tab <= 1) {
-                FloatingActionButton(onClick = { showNewTxn = true; newTxnFor = selectedAccount ?: "" },
-                    containerColor = Accent, contentColor = Color(0xFF06231B)) {
-                    Icon(Icons.Filled.Add, "Add transaction")
-                }
+            if (book != null && tab <= 1 && !showSettings && !showAbout) {
+                ExtendedFloatingActionButton(
+                    onClick = { showNewTxn = true; newTxnFor = selectedAccount ?: "" },
+                    containerColor = Accent, contentColor = OnAccent,
+                    icon = { Icon(Icons.Filled.Add, null) },
+                    text = { Text("Transaction", fontWeight = FontWeight.SemiBold) })
             }
         }
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
             if (state.status.isNotBlank()) {
-                Text(state.status, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    fontSize = 13.sp, color = Muted)
+                Surface(shape = RoundedCornerShape(14.dp),
+                    color = if (state.saveFailed || state.conflict) WarningContainer else Tonal,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text(state.status, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        fontSize = 13.sp,
+                        color = if (state.saveFailed || state.conflict) Warning
+                                else LocalLedger.current.ink)
+                }
             }
             when {
+                showAbout -> AboutScreen(state) { showAbout = false }
+                showSettings -> SettingsScreen(state,
+                    onBack = { showSettings = false },
+                    onAbout = { showAbout = true },
+                    onOpenBook = { showSettings = false; tab = 3; selectedAccount = null })
                 // Old book is released while the refreshed one parses;
                 // show progress, not the connect screen, in between.
                 book == null && state.busy -> Column(
@@ -476,6 +619,7 @@ fun App(state: AppState) {
     editTxn?.let { t -> if (book != null) TxnEditor(state, t, null) { editTxn = null } }
     if (state.conflict) {
         AlertDialog(onDismissRequest = { state.conflict = false },
+            icon = { Icon(Icons.Filled.WarningAmber, null, tint = Warning) },
             title = { Text("Book changed in the cloud") },
             text = { Text("Someone (or GnuCash on your PC) saved a newer version since you opened it.\n\nReload to get the newest version (your unsaved edits here are lost), or force-save yours — a backup of the cloud version is made first either way.") },
             confirmButton = {
@@ -509,12 +653,199 @@ fun App(state: AppState) {
 @Composable
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Card)) {
+        shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Card)) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             Spacer(Modifier.height(8.dp))
             content()
         }
+    }
+}
+
+
+// ---------------- Settings & About ----------------
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(state: AppState, onBack: () -> Unit, onAbout: () -> Unit,
+                   onOpenBook: () -> Unit) {
+    @Suppress("UNUSED_EXPRESSION") state.version
+    var hideZero by remember { mutableStateOf(state.prefs.get("hideZero") != "0") }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
+                Text("Settings", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            }
+        }
+        item {
+            SectionCard("Appearance") {
+                val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modes.forEachIndexed { i, (mode, label) ->
+                        SegmentedButton(
+                            selected = state.themeMode == mode,
+                            onClick = { state.updateThemeMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(i, modes.size)
+                        ) { Text(label) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("System follows your phone's light/dark setting.",
+                    color = Muted, fontSize = 12.sp)
+            }
+        }
+        item {
+            SectionCard("Book & cloud") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.MenuBook, null, tint = Accent)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(state.file?.name ?: "No book open", fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.store?.label ?: "Open a book from the Book tab",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onOpenBook, Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+                        contentColor = LocalLedger.current.ink)) {
+                    Icon(Icons.Filled.FolderOpen, null, tint = Accent)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Switch / open book", Modifier.weight(1f))
+                    Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+                }
+                TextButton(onClick = onOpenBook) {
+                    Text("Cloud setup / change credentials (in the Book tab)")
+                }
+            }
+        }
+        item { BackupSettings(state) }
+        item {
+            SectionCard("Accounts display") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Hide zero-balance accounts")
+                        Text("Same as the Hide zero chip on Accounts.",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(hideZero, { hideZero = it
+                        state.prefs.put("hideZero", if (it) "1" else "0"); state.touch() })
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Show hidden accounts")
+                        Text("Same as the Show hidden chip on Accounts.",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(state.accountsShowHidden, {
+                        state.accountsShowHidden = it
+                        state.prefs.putBool("showHidden", it); state.touch()
+                    })
+                }
+            }
+        }
+        item {
+            SectionCard("About") {
+                Row(Modifier.fillMaxWidth().clickable { onAbout() }
+                    .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Info, null, tint = Accent)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("About GnuCash Companion", fontWeight = FontWeight.SemiBold)
+                        Text("Version ${appVersionName()} · safety, privacy and links",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+fun appVersionName(): String {
+    val ctx = LocalContext.current
+    return remember {
+        try {
+            @Suppress("DEPRECATION")
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+        } catch (e: Exception) { "" }
+    }
+}
+
+@Composable
+fun AboutScreen(state: AppState, onBack: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
+                Text("About", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            }
+        }
+        item {
+            SectionCard("GnuCash Companion") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(56.dp).clip(CircleShape)
+                        .background(LocalLedger.current.primaryContainer),
+                        contentAlignment = Alignment.Center) {
+                        Text("$", fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                            color = LocalLedger.current.onPrimaryContainer)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("Your GnuCash book, in your pocket",
+                            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text("Version ${appVersionName()}", color = Muted, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Unofficial companion — not affiliated with the GnuCash project. " +
+                    "It views and edits the same .gnucash book you keep in the cloud.",
+                    color = Muted, fontSize = 13.sp)
+            }
+        }
+        item {
+            SectionCard("Safety & privacy") {
+                listOf(
+                    "A timestamped backup is uploaded before every save, so a bad edit can be rolled back.",
+                    "Receipt OCR runs on this phone — receipt photos are not uploaded.",
+                    "Cloud connector tokens are kept in the app's private storage.",
+                    "Keep desktop GnuCash closed while editing here, so the two don't overwrite each other."
+                ).forEach { line ->
+                    Row(Modifier.padding(vertical = 4.dp)) {
+                        Icon(Icons.Filled.CheckCircle, null, tint = Accent,
+                            modifier = Modifier.size(18.dp).padding(top = 1.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(line, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        item {
+            SectionCard("Links") {
+                listOf(
+                    "Source code on GitHub" to
+                        "https://github.com/centavodev/gnucash-companion-android",
+                    "Releases & changelog" to
+                        "https://github.com/centavodev/gnucash-companion-android/releases",
+                    "GnuCash website" to "https://gnucash.org",
+                    "MIT licence" to
+                        "https://github.com/centavodev/gnucash-companion-android/blob/main/LICENSE"
+                ).forEach { (label, url) ->
+                    Row(Modifier.fillMaxWidth().clickable { uriHandler.openUri(url) }
+                        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), fontSize = 14.sp)
+                        Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
@@ -609,9 +940,47 @@ fun ConnectScreen(state: AppState) {
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
+            if (state.book == null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(64.dp).clip(CircleShape)
+                        .background(LocalLedger.current.primaryContainer),
+                        contentAlignment = Alignment.Center) {
+                        Text("$", fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                            color = LocalLedger.current.onPrimaryContainer)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Your GnuCash book, in your pocket",
+                        fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("Accounts, transactions, receipt photos and reports — " +
+                        "editing the same book you keep in the cloud.",
+                        color = Muted, fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+            } else {
+                SectionCard("Current book") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.MenuBook, null, tint = Accent)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(state.file?.name ?: "", fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOf(state.store?.label ?: "",
+                                if (state.lastBackup.isNotBlank())
+                                    "last backup ${state.lastBackup}" else "")
+                                .filter { it.isNotBlank() }.joinToString(" · "),
+                                color = Muted, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { state.refresh() }) { Text("Refresh") }
+                    }
+                }
+            }
+        }
+        item {
             SectionCard("Open your book from the cloud") {
                 Text("Your book lives in the cloud. Every save first uploads a timestamped backup, " +
-                    "then overwrites — so a bad edit can always be rolled back.",
+                    "then overwrites — so a bad edit can always be rolled back. " +
+                    "Keep desktop GnuCash closed while editing here.",
                     color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = {
@@ -621,7 +990,7 @@ fun ConnectScreen(state: AppState) {
                     else bookFileLauncher.launch(Unit)
                 }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF06231B))) {
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)) {
                     Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(10.dp))
                     Text("Open book from Drive — no setup", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 }
@@ -702,7 +1071,7 @@ fun ConnectScreen(state: AppState) {
             items(files) { f ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                     .clickable { filesStore?.let { state.openBook(it, f) } },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = Card)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.MenuBook, null, tint = Accent)
@@ -719,7 +1088,6 @@ fun ConnectScreen(state: AppState) {
                 }
             }
         }
-        item { BackupSettings(state) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -749,8 +1117,9 @@ fun ConnectScreen(state: AppState) {
 fun CloudButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
                 connected: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF243040), contentColor = Color.White)) {
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+            contentColor = LocalLedger.current.ink)) {
         Icon(icon, null, tint = Accent); Spacer(Modifier.width(10.dp))
         Text(label, Modifier.weight(1f))
         Text(if (connected) "Connected" else "Set up", color = if (connected) Accent else Muted, fontSize = 12.sp)
@@ -783,6 +1152,10 @@ fun BackupSettings(state: AppState) {
             "(Dropbox: a “GnuCash Backups” folder). Older ones beyond the limit are pruned. " +
             "To roll back, open a backup file in GnuCash on your PC, or rename it over the book in the cloud.",
             color = Muted, fontSize = 12.sp)
+        if (state.lastBackup.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text("Last backup: ${state.lastBackup}", color = Muted, fontSize = 12.sp)
+        }
     }
 }
 
@@ -888,33 +1261,67 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
+        // Cash summary card (same totals as the old cash line, promoted)
+        val cashTotals = listOf("PHP", "BRL", "USD").map { cur ->
+            cur to book.accounts.values
+                .filter { it.type in setOf("BANK", "CASH") && it.commodityId == cur && book.childrenOf(it.id).isEmpty() }
+                .fold(BigDecimal.ZERO) { acc, a -> acc + (balances[a.id] ?: BigDecimal.ZERO) }
+        }.filter { it.second.signum() != 0 }
+        if (cashTotals.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = LocalLedger.current.primaryContainer,
+                    contentColor = LocalLedger.current.onPrimaryContainer)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Cash", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    cashTotals.forEach { (cur, total) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(cur, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            MoneyText(money(total, cur), fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val caption = listOf(state.file?.name ?: "",
+                        if (state.lastBackup.isNotBlank()) "last backup ${state.lastBackup}" else "")
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    if (caption.isNotBlank())
+                        Text(caption, fontSize = 11.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(query, { query = it; state.accountsQuery = it }, placeholder = { Text("Search accounts") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.weight(1f))
             IconButton(onClick = { newAccount = true }) { Icon(Icons.Filled.CreateNewFolder, "New account", tint = Accent) }
         }
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Hidden", fontSize = 13.sp, color = Muted)
-            Switch(showHidden, { showHidden = it; state.accountsShowHidden = it })
-            Text("Hide 0", fontSize = 13.sp, color = Muted)
-            Switch(hideZero, { hideZero = it; state.prefs.put("hideZero", if (it) "1" else "0") })
-
-        }
-        Row(Modifier.padding(horizontal = 16.dp)) {
-            listOf("PHP", "BRL", "USD").forEach { cur ->
-                val total = book.accounts.values
-                    .filter { it.type in setOf("BANK", "CASH") && it.commodityId == cur && book.childrenOf(it.id).isEmpty() }
-                    .fold(BigDecimal.ZERO) { acc, a -> acc + (balances[a.id] ?: BigDecimal.ZERO) }
-                if (total.signum() != 0)
-                    Text("Cash ${money(total, cur)}   ", fontSize = 12.sp, color = Accent)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = hideZero, onClick = {
+                hideZero = !hideZero
+                state.prefs.put("hideZero", if (hideZero) "1" else "0")
+            }, label = { Text("Hide zero") })
+            FilterChip(selected = showHidden, onClick = {
+                showHidden = !showHidden; state.accountsShowHidden = showHidden
+                state.prefs.putBool("showHidden", showHidden)
+            }, label = { Text("Show hidden") })
+            if (query.isBlank()) {
+                AssistChip(onClick = { expanded = book.accounts.keys.toSet(); state.accountsExpanded = expanded },
+                    label = { Text("Expand all") })
+                AssistChip(onClick = { expanded = emptySet(); state.accountsExpanded = expanded },
+                    label = { Text("Collapse all") })
             }
         }
-        if (query.isBlank()) Row(Modifier.padding(horizontal = 16.dp)) {
-            TextButton(onClick = { expanded = book.accounts.keys.toSet(); state.accountsExpanded = expanded }) { Text("Expand all", fontSize = 12.sp) }
-            TextButton(onClick = { expanded = emptySet(); state.accountsExpanded = expanded }) { Text("Collapse all", fontSize = 12.sp) }
-        }
         LazyColumn(Modifier.fillMaxSize(), state = state.accountsListState) {
+            if (rows.isEmpty()) item {
+                Text(if (query.isNotBlank()) "No accounts match “$query”."
+                     else "No accounts to show — try turning off Hide zero.",
+                    Modifier.padding(24.dp), color = Muted, fontSize = 14.sp)
+            }
             items(rows, key = { it.first.id }) { (a, depth) ->
                 val bal = if (book.childrenOf(a.id).isNotEmpty()) subtreeBalance(a)
                           else balances[a.id] ?: BigDecimal.ZERO
@@ -929,36 +1336,43 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                     if (query.isBlank() && book.childrenOf(a.id).isNotEmpty()) {
                         IconButton(onClick = {
                             expanded = if (a.id in expandedSet) expandedSet - a.id else expandedSet + a.id; state.accountsExpanded = expanded
-                        }, Modifier.size(28.dp)) {
+                        }, Modifier.size(36.dp)) {
                             Icon(if (a.id in expandedSet) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
                                 if (a.id in expandedSet) "Collapse" else "Expand", tint = Muted)
                         }
-                    } else Spacer(Modifier.width(28.dp))
-                    Icon(when (a.type) {
-                        "BANK" -> Icons.Filled.AccountBalance
-                        "CASH" -> Icons.Filled.Payments
-                        "CREDIT", "LIABILITY" -> Icons.Filled.CreditCard
-                        "INCOME" -> Icons.Filled.TrendingUp
-                        "EXPENSE" -> Icons.Filled.TrendingDown
-                        "STOCK", "MUTUAL" -> Icons.Filled.ShowChart
-                        else -> Icons.Filled.Folder
-                    }, null, tint = if (a.placeholder) Muted else Accent, modifier = Modifier.size(20.dp))
+                    } else Spacer(Modifier.width(36.dp))
+                    Box(Modifier.size(38.dp).clip(CircleShape)
+                        .background(if (a.placeholder) Tonal else Accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(when (a.type) {
+                            "BANK" -> Icons.Filled.AccountBalance
+                            "CASH" -> Icons.Filled.Payments
+                            "CREDIT", "LIABILITY" -> Icons.Filled.CreditCard
+                            "INCOME" -> Icons.Filled.TrendingUp
+                            "EXPENSE" -> Icons.Filled.TrendingDown
+                            "STOCK", "MUTUAL" -> Icons.Filled.ShowChart
+                            else -> Icons.Filled.Folder
+                        }, null, tint = if (a.placeholder) Muted else Accent,
+                            modifier = Modifier.size(19.dp))
+                    }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (query.isNotBlank()) book.fullName(a) else a.name,
-                            fontWeight = if (depth == 0) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (depth == 0) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (a.placeholder) Muted else Color.Unspecified,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${a.type} · ${a.commodityId}", fontSize = 11.sp, color = Muted)
+                        Text("${accountTypeLabel(a.type)} · ${currencySymbol(a.commodityId)}" +
+                            if (a.placeholder) " · Group" else "",
+                            fontSize = 11.sp, color = Muted)
                     }
-                    Text(money(display, a.commodityId),
+                    MoneyText(money(display, a.commodityId),
                         color = when {
                             isCategory -> Muted
                             display.signum() < 0 -> Danger
                             else -> Color.Unspecified
                         }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
-                HorizontalDivider(color = Color(0xFF22303F), modifier = Modifier.padding(start = (46 + depth * 18).dp))
+                HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = (62 + depth * 18).dp))
             }
             item { Spacer(Modifier.height(80.dp)) }
         }
@@ -1005,42 +1419,68 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
             Column(Modifier.weight(1f)) {
                 Text(book.fullName(account), fontWeight = FontWeight.Bold, fontSize = 17.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${account.type} · ${account.commodityId} · ${entries.size} transactions",
+                Text("${accountTypeLabel(account.type)} · ${currencySymbol(account.commodityId)} · ${entries.size} transactions",
                     color = Muted, fontSize = 12.sp)
             }
             IconButton(onClick = { editAccount = true }) { Icon(Icons.Filled.Edit, "Edit account") }
         }
         SectionCard("Balance") {
-            Text(money(if (account.type in setOf("INCOME", "LIABILITY", "CREDIT", "EQUITY"))
-                balance.negate() else balance, account.commodityId),
-                fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Accent)
+            val shownBalance = if (account.type in setOf("INCOME", "LIABILITY", "CREDIT", "EQUITY"))
+                balance.negate() else balance
+            MoneyText(money(shownBalance, account.commodityId),
+                fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                color = if (shownBalance.signum() < 0) Danger else Color.Unspecified)
             if (balance.compareTo(ownBalance) != 0)
                 Text("Own transactions only: ${money(ownBalance, account.commodityId)} (total includes sub-accounts)",
                     color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onAddTxn, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Button(onClick = onAddTxn, shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)) {
                 Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add transaction")
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(entries) { (t, s) ->
-                val other = t.splits.firstOrNull { it.accountId != accountId }
-                    ?.let { book.accounts[it.accountId]?.name } ?: "split"
-                Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.description.ifBlank { "(no description)" }, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        Text("${t.date} · $other" + if (t.splits.size > 2) " · ${t.splits.size} splits" else "",
-                            color = Muted, fontSize = 12.sp)
-                    }
-                    Text(money(s.quantity, account.commodityId),
-                        color = if (s.quantity.signum() < 0) Danger else Accent,
-                        fontWeight = FontWeight.SemiBold)
-                }
-                HorizontalDivider(color = Color(0xFF22303F), modifier = Modifier.padding(start = 16.dp))
+            if (entries.isEmpty()) item {
+                Text("No transactions yet. Tap Add transaction to record the first one.",
+                    Modifier.padding(24.dp), color = Muted, fontSize = 14.sp)
             }
+            entries.groupBy { java.time.YearMonth.from(it.first.date) }
+                .forEach { (month, monthEntries) ->
+                    item(key = "month-$month") {
+                        Row(Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                                fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                color = Muted, modifier = Modifier.weight(1f))
+                            MoneyText(signedMoney(
+                                monthEntries.fold(BigDecimal.ZERO) { acc, e -> acc + e.second.quantity },
+                                account.commodityId),
+                                fontSize = 12.sp, color = Muted, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    items(monthEntries) { (t, s) ->
+                        val other = t.splits.firstOrNull { it.accountId != accountId }
+                            ?.let { book.accounts[it.accountId]?.name } ?: "split"
+                        Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t.description.ifBlank { "(no description)" }, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                                Text("${t.date} · $other" + if (t.splits.size > 2) " · ${t.splits.size} splits" else "",
+                                    color = Muted, fontSize = 12.sp)
+                            }
+                            MoneyText(signedMoney(s.quantity, account.commodityId),
+                                color = when {
+                                    s.quantity.signum() < 0 -> Danger
+                                    s.quantity.signum() > 0 -> Accent
+                                    else -> Muted
+                                }, fontWeight = FontWeight.SemiBold)
+                        }
+                        HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 16.dp))
+                    }
+                }
             item { Spacer(Modifier.height(80.dp)) }
         }
     }
@@ -1075,24 +1515,54 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(query, { query = it; state.accountsQuery = it }, placeholder = { Text("Search description or account") },
             leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         Text("${list.size} shown (newest first)", Modifier.padding(horizontal = 16.dp),
             color = Muted, fontSize = 12.sp)
         LazyColumn(Modifier.fillMaxSize()) {
-            items(list) { t ->
-                val names = t.splits.mapNotNull { book.accounts[it.accountId]?.name }.distinct()
-                Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.description.ifBlank { "(no description)" }, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        Text("${t.date} · ${names.joinToString(" ↔ ")}", color = Muted, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(money(t.amount, t.currency), fontWeight = FontWeight.SemiBold)
+            if (list.isEmpty()) item {
+                Text(if (query.isNotBlank()) "No transactions match “$query”."
+                     else "No transactions yet.",
+                    Modifier.padding(24.dp), color = Muted, fontSize = 14.sp)
+            }
+            list.groupBy { java.time.YearMonth.from(it.date) }.forEach { (month, txns) ->
+                item(key = "month-$month") {
+                    Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Muted)
                 }
-                HorizontalDivider(color = Color(0xFF22303F), modifier = Modifier.padding(start = 16.dp))
+                items(txns, key = { it.id }) { t ->
+                    val fromName = t.splits.firstOrNull { it.value.signum() < 0 }
+                        ?.let { book.accounts[it.accountId]?.name }
+                    val toName = t.splits.firstOrNull { it.value.signum() > 0 }
+                        ?.let { book.accounts[it.accountId]?.name }
+                    val route = if (t.simple && fromName != null && toName != null)
+                        "$fromName → $toName"
+                    else t.splits.mapNotNull { book.accounts[it.accountId]?.name }
+                        .distinct().joinToString(" ↔ ")
+                    Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(t.description.ifBlank { "(no description)" }, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false))
+                                if (!t.simple) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Surface(shape = RoundedCornerShape(50), color = Tonal) {
+                                        Text("split", fontSize = 10.sp, color = Muted,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                    }
+                                }
+                            }
+                            Text("${t.date} · $route", color = Muted, fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        MoneyText(money(t.amount, t.currency), fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 16.dp))
+                }
             }
             item { Spacer(Modifier.height(80.dp)) }
         }
@@ -1111,6 +1581,7 @@ fun AccountPicker(book: Book, label: String, selectedId: String?, includePlaceho
             value = selected?.let { book.fullName(it) } ?: "",
             onValueChange = {}, readOnly = true, label = { Text(label) },
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().clickable { expanded = true })
         // transparent overlay to catch taps (read-only field swallows them)
         Box(Modifier.matchParentSize().clickable { expanded = true })
@@ -1150,6 +1621,7 @@ fun SimpleDropdown(label: String, options: List<String>, selected: String, onPic
     ExposedDropdownMenuBox(expanded, { expanded = it }) {
         OutlinedTextField(selected, {}, readOnly = true, label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.menuAnchor().fillMaxWidth())
         ExposedDropdownMenu(expanded, { expanded = false }) {
             options.forEach { o ->
@@ -1180,6 +1652,8 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
             LocalDate.parse(dateText).toEpochDay() * 86400000L
         } catch (e: Exception) { System.currentTimeMillis() })
     var showDatePicker by remember { mutableStateOf(false) }
+    var showMemo by remember { mutableStateOf(memo.isNotBlank()) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var ocrBusy by remember { mutableStateOf(false) }
     var ocrNote by remember { mutableStateOf("") }
     val ctx = LocalContext.current
@@ -1229,22 +1703,61 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
         }
     }
 
-    AlertDialog(onDismissRequest = onDone,
-        title = { Text(if (existing == null) "New transaction" else "Edit transaction") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 560.dp)) {
+    fun saveTxn() {
+        val date = try { LocalDate.parse(dateText.trim()) } catch (e: Exception) {
+            error = "Date must be yyyy-mm-dd"; return
+        }
+        try {
+            if (!simple && existing != null) {
+                // description/date only, via a same-amount rewrite is unsafe; edit DOM directly
+                book.upsertSimpleTxnDescriptionOnly(existing, date, description)
+            } else {
+                val amt = amountText.replace(",", "").toBigDecimalOrNull()
+                when {
+                    amt == null || amt.signum() <= 0 -> { error = "Enter an amount above 0"; return }
+                    fromId == null || toId == null -> { error = "Pick both accounts"; return }
+                    fromId == toId -> { error = "From and To must differ"; return }
+                    else -> book.upsertSimpleTxn(existing, date, description, currency, amt, fromId!!, toId!!, memo)
+                }
+            }
+            state.edited(); onDone()
+        } catch (e: Exception) { error = e.message ?: "Failed" }
+    }
+
+    // Full-height bottom sheet (was an AlertDialog): amount first,
+    // From -> To with swap, sticky Add bar. Same fields and save path.
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = sheetState,
+        containerColor = Card) {
+        Column(Modifier.fillMaxHeight(0.94f)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(if (existing == null) "New transaction" else "Edit transaction",
+                    fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                    modifier = Modifier.weight(1f))
+                IconButton(onClick = onDone) { Icon(Icons.Filled.Close, "Close") }
+            }
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp)) {
                 item {
                     if (!simple) {
-                        Text("This transaction has ${existing!!.splits.size} splits (or trading splits). " +
-                            "Amount/accounts are read-only here — edit those in desktop GnuCash. " +
-                            "Description and date can still be changed.",
-                            color = Color(0xFFF5B84C), fontSize = 13.sp)
+                        Surface(shape = RoundedCornerShape(14.dp), color = WarningContainer,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp)) {
+                                Icon(Icons.Filled.WarningAmber, null, tint = Warning,
+                                    modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("This transaction has ${existing!!.splits.size} splits (or trading splits). " +
+                                    "Amount/accounts are read-only here — edit those in desktop GnuCash. " +
+                                    "Description and date can still be changed.",
+                                    color = Warning, fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f))
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                         existing.splits.forEach { s ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                                 Text(book.accounts[s.accountId]?.let { book.fullName(it) } ?: s.accountId,
                                     Modifier.weight(1f), fontSize = 13.sp)
-                                Text(money(s.value, existing.currency), fontSize = 13.sp)
+                                MoneyText(money(s.value, existing.currency), fontSize = 13.sp)
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -1252,26 +1765,73 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                     if (existing == null && simple) {
                         Row {
                             Button(onClick = { cameraLauncher.launch(null) }, enabled = !ocrBusy,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF243040)),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+                                    contentColor = LocalLedger.current.ink),
                                 modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.PhotoCamera, null, tint = Accent)
                                 Spacer(Modifier.width(6.dp)); Text("Photo receipt")
                             }
                             Spacer(Modifier.width(8.dp))
                             Button(onClick = { galleryLauncher.launch("image/*") }, enabled = !ocrBusy,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF243040)),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+                                    contentColor = LocalLedger.current.ink),
                                 modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.Image, null, tint = Accent)
                                 Spacer(Modifier.width(6.dp)); Text("From gallery")
                             }
                         }
                         if (ocrBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Accent)
-                        if (ocrNote.isNotBlank()) Text(ocrNote, color = Accent, fontSize = 12.sp,
-                            modifier = Modifier.padding(vertical = 4.dp))
+                        if (ocrNote.isNotBlank()) Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = LocalLedger.current.primaryContainer,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(ocrNote, fontSize = 12.sp,
+                                color = LocalLedger.current.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        }
                         Spacer(Modifier.height(6.dp))
                     }
+                    if (simple) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(amountText, { amountText = it }, label = { Text("Amount") },
+                                textStyle = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"),
+                                shape = RoundedCornerShape(16.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1.4f), singleLine = true)
+                            Spacer(Modifier.width(8.dp))
+                            Box(Modifier.weight(1f)) {
+                                SimpleDropdown("Currency", listOf("PHP", "BRL", "USD", "EUR"), currency) { currency = it }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        AccountPicker(book, "From account (money out)", fromId) { fromId = it.id }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.ArrowDownward, null, tint = Muted,
+                                modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Surface(shape = CircleShape, color = Tonal) {
+                                IconButton(onClick = { val t = fromId; fromId = toId; toId = t },
+                                    modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Filled.SwapVert, "Swap From and To", tint = Accent)
+                                }
+                            }
+                        }
+                        AccountPicker(book, "To account (money in / category)", toId) { toId = it.id }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Money leaves From and arrives in To. Expense: bank → category. " +
+                            "Income: income category → bank. Transfer: source → destination.",
+                            color = Muted, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(description, { description = it },
                         label = { Text("Description (autofills last category)") },
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
                     if (simple) {
                         val suggestions = remember(description, fromId) { book.descriptionSuggestions(description, accountId = fromId) }
@@ -1297,74 +1857,53 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(dateText, { dateText = it }, label = { Text("Date (yyyy-mm-dd)") },
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.weight(1f), singleLine = true)
                         IconButton(onClick = { showDatePicker = true }) {
                             Icon(Icons.Filled.CalendarMonth, "Pick date", tint = Accent)
                         }
                     }
                     if (simple) {
-                        Spacer(Modifier.height(8.dp))
-                        Row {
-                            OutlinedTextField(amountText, { amountText = it }, label = { Text("Amount") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1.4f), singleLine = true)
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.weight(1f)) {
-                                SimpleDropdown("Currency", listOf("PHP", "BRL", "USD", "EUR"), currency) { currency = it }
-                            }
+                        if (showMemo) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(memo, { memo = it }, label = { Text("Memo (optional)") },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth())
+                        } else {
+                            TextButton(onClick = { showMemo = true }) { Text("Add memo") }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        AccountPicker(book, "From account (money out)", fromId) { fromId = it.id }
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                AccountPicker(book, "To account (money in / category)", toId) { toId = it.id }
-                            }
-                            IconButton(onClick = { val t = fromId; fromId = toId; toId = t }) {
-                                Icon(Icons.Filled.SwapVert, "Swap", tint = Accent)
-                            }
-                        }
-                        Text("Expense: From = bank/card, To = expense category.\n" +
-                            "Income: From = income category, To = bank.\nTransfer: From = source, To = destination.",
-                            color = Muted, fontSize = 11.sp)
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(memo, { memo = it }, label = { Text("Memo (optional)") },
-                            modifier = Modifier.fillMaxWidth())
                     }
-                    if (error.isNotBlank()) Text(error, color = Danger, fontSize = 13.sp)
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(shape = RoundedCornerShape(12.dp), color = WarningContainer,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(error, color = Danger, fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                val date = try { LocalDate.parse(dateText.trim()) } catch (e: Exception) {
-                    error = "Date must be yyyy-mm-dd"; return@Button
-                }
-                try {
-                    if (!simple && existing != null) {
-                        // description/date only, via a same-amount rewrite is unsafe; edit DOM directly
-                        book.upsertSimpleTxnDescriptionOnly(existing, date, description)
-                    } else {
-                        val amt = amountText.replace(",", "").toBigDecimalOrNull()
-                        when {
-                            amt == null || amt.signum() <= 0 -> { error = "Enter an amount above 0"; return@Button }
-                            fromId == null || toId == null -> { error = "Pick both accounts"; return@Button }
-                            fromId == toId -> { error = "From and To must differ"; return@Button }
-                            else -> book.upsertSimpleTxn(existing, date, description, currency, amt, fromId!!, toId!!, memo)
-                        }
-                    }
-                    state.edited(); onDone()
-                } catch (e: Exception) { error = e.message ?: "Failed" }
-            }) { Text(if (existing == null) "Add" else "Save") }
-        },
-        dismissButton = {
-            Row {
+            HorizontalDivider(color = DividerColor)
+            Row(Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 if (existing != null) TextButton(onClick = { confirmDelete = true }) {
                     Text("Delete", color = Danger)
                 }
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDone) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { saveTxn() }, shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent,
+                        contentColor = OnAccent),
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (existing == null) "Add transaction" else "Save changes",
+                        fontWeight = FontWeight.SemiBold)
+                }
             }
-        })
+        }
+    }
 
     if (showDatePicker) {
         DatePickerDialog(onDismissRequest = { showDatePicker = false },
@@ -1499,7 +2038,9 @@ fun ReportsScreen(state: AppState) {
                 if (cfg.kind == ReportKind.CUSTOM_ACCOUNTS || cfg.kind == ReportKind.BALANCE_TREND) {
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { showAccountPick = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF243040))) {
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+                            contentColor = LocalLedger.current.ink)) {
                         Icon(Icons.Filled.Checklist, null, tint = Accent); Spacer(Modifier.width(8.dp))
                         Text(if (cfg.accountIds.isEmpty()) "Choose accounts"
                             else "${cfg.accountIds.size} account(s) chosen")
@@ -1521,14 +2062,16 @@ fun ReportsScreen(state: AppState) {
                     OutlinedTextField(cfg.name, { cfg = cfg.copy(name = it) },
                         label = { Text("Report name") }, singleLine = true, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { saveConfig() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Save") }
+                    Button(onClick = { saveConfig() }, shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent,
+                            contentColor = OnAccent)) { Text("Save") }
                 }
                 if (savedNames.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         savedNames.forEach { n ->
-                            AssistChip(onClick = { loadConfig(n) }, label = { Text(n) },
+                            FilterChip(selected = cfg.name == n,
+                                onClick = { loadConfig(n) }, label = { Text(n) },
                                 modifier = Modifier.padding(end = 6.dp))
                         }
                     }
@@ -1551,8 +2094,8 @@ fun ReportsScreen(state: AppState) {
                             Spacer(Modifier.width(8.dp))
                             Text(name, Modifier.weight(1f), fontSize = 13.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(money(result.total(i), cfg.currency), fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp)
+                            MoneyText(money(result.total(i), cfg.currency),
+                                fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1564,7 +2107,9 @@ fun ReportsScreen(state: AppState) {
                             putExtra(Intent.EXTRA_TEXT, csv)
                         }
                         ctx.startActivity(Intent.createChooser(send, "Share report CSV"))
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF243040))) {
+                    }, shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+                            contentColor = LocalLedger.current.ink)) {
                         Icon(Icons.Filled.Share, null, tint = Accent); Spacer(Modifier.width(8.dp))
                         Text("Share / export CSV")
                     }
@@ -1580,22 +2125,24 @@ fun ReportsScreen(state: AppState) {
                                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        HorizontalDivider(color = Color(0xFF2A3A4A))
+                        HorizontalDivider(color = DividerColor)
                         result.months.forEachIndexed { mi, m ->
                             Row(Modifier.padding(vertical = 4.dp)) {
                                 Text(m.toString(), Modifier.width(84.dp), fontSize = 12.sp, color = Muted)
                                 result.values.forEach { series ->
                                     val v = series[mi]
-                                    Text(money(v, cfg.currency), Modifier.width(118.dp), fontSize = 12.sp,
+                                    MoneyText(money(v, cfg.currency), Modifier.width(118.dp),
+                                        fontSize = 12.sp,
                                         color = if (v.signum() < 0) Danger else Color.Unspecified)
                                 }
                             }
                         }
-                        HorizontalDivider(color = Color(0xFF2A3A4A))
+                        HorizontalDivider(color = DividerColor)
                         Row(Modifier.padding(vertical = 4.dp)) {
                             Text("Total", Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             result.seriesNames.indices.forEach { si ->
-                                Text(money(result.total(si), cfg.currency), Modifier.width(118.dp),
+                                MoneyText(money(result.total(si), cfg.currency),
+                                    Modifier.width(118.dp),
                                     fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
@@ -1645,6 +2192,7 @@ fun ReportsScreen(state: AppState) {
 
 @Composable
 fun ReportChart(result: ReportResult) {
+    val axisColor = DividerColor
     val all = result.values.flatten()
     val maxV = all.maxOfOrNull { it.abs() }?.toFloat()?.takeIf { it > 0 } ?: 1f
     val hasNegative = all.any { it.signum() < 0 }
@@ -1653,7 +2201,7 @@ fun ReportChart(result: ReportResult) {
             val w = size.width; val h = size.height
             val zeroY = if (hasNegative) h * 0.62f else h - 18f
             val scale = (if (hasNegative) h * 0.55f else h - 30f) / maxV
-            drawLine(Color(0xFF2A3A4A), Offset(0f, zeroY), Offset(w, zeroY), strokeWidth = 1.5f)
+            drawLine(axisColor, Offset(0f, zeroY), Offset(w, zeroY), strokeWidth = 1.5f)
             val groups = result.months.size.coerceAtLeast(1)
             val series = result.seriesNames.size.coerceAtLeast(1)
             val groupW = w / groups

@@ -134,6 +134,13 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.1.0** — Ledger Mint reskin: system light/dark theme (warm paper /
+  green ink, switchable in Settings), rounded cards, tabular money
+  figures, Settings gear screen with Appearance and About, Cloud tab
+  renamed Book, labelled "＋ Transaction" button, Accounts cash summary
+  and filter chips, month-grouped entries, and a full-height
+  amount-first transaction sheet with From → To swap and sticky Add.
+  No data or sync behaviour changes.
 - **1.0.3** — Fixed Refresh sometimes not refreshing or crashing the
   app (after which it refreshed on reopen): the old book is now
   released before the refreshed one is parsed, parsing streams instead
