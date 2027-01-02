@@ -134,6 +134,9 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.3.4** — Accounts page now scrolls as one: the cash-available
+  card, search and filter chips scroll up and hide with the account
+  list instead of staying fixed.
 - **1.3.3** — Monthly-report table now fits the screen: the month
   column is fixed and each series shares the remaining width,
   right-aligned, instead of fixed wide columns scrolling sideways

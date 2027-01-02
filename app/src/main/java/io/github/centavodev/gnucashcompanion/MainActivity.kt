@@ -1866,13 +1866,17 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        // Cash summary card (same totals as the old cash line, promoted)
-        val cashTotals = listOf("PHP", "BRL", "USD").map { cur ->
+    val cashTotals = listOf("PHP", "BRL", "USD").map { cur ->
             cur to book.accounts.values
                 .filter { it.type in setOf("BANK", "CASH") && it.commodityId == cur && book.childrenOf(it.id).isEmpty() }
                 .fold(BigDecimal.ZERO) { acc, a -> acc + (balances[a.id] ?: BigDecimal.ZERO) }
         }.filter { it.second.signum() != 0 }
+    // Whole page scrolls as one: cash card, search and chips are items
+    // in the same LazyColumn as the account rows, so scrolling from the
+    // cash area hides it and gives the list the full height.
+    LazyColumn(Modifier.fillMaxSize(), state = state.accountsListState,
+        contentPadding = PaddingValues(bottom = 112.dp)) {
+        item(key = "accounts-header") { Column {
         if (cashTotals.isNotEmpty()) {
             // Mockup: white card, tracked label, 36sp hero total.
             LedgerCard {
@@ -1930,10 +1934,7 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                     expanded = emptySet(); state.accountsExpanded = expanded }
             }
         }
-        // Bottom padding clears the 52dp extended FAB (+ its margin) so
-        // the last rows/amounts can scroll fully out from behind it.
-        LazyColumn(Modifier.fillMaxSize(), state = state.accountsListState,
-            contentPadding = PaddingValues(bottom = 112.dp)) {
+        } }
             if (rows.isEmpty()) item {
                 Text(if (query.isNotBlank()) "No accounts match “$query”."
                      else "No accounts to show — try turning off Hide zero.",
@@ -2008,7 +2009,6 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                 }
                 }
             }
-        }
     }
     if (newAccount) AccountEditor(state, null) { newAccount = false }
     menuAccount?.let { a ->
