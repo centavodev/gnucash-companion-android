@@ -2878,6 +2878,11 @@ fun ReportsScreen(state: AppState) {
     val result = remember(cfg, state.version) {
         try { Reports.run(book, cfg) } catch (e: Exception) { null }
     }
+    // Cumulative series (net worth, balance trend, cumulative custom):
+    // legend/footer show the latest month, never the sum across months.
+    val cumulative = cfg.kind == ReportKind.NET_WORTH ||
+        cfg.kind == ReportKind.BALANCE_TREND ||
+        (cfg.kind == ReportKind.CUSTOM_ACCOUNTS && cfg.cumulative)
 
     fun saveConfig() {
         val name = cfg.name.ifBlank { cfg.kind.label }
@@ -2954,14 +2959,14 @@ fun ReportsScreen(state: AppState) {
                                 Text(name, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.width(6.dp))
-                                MoneyText(money(result.total(i), cfg.currency),
+                                MoneyText(money(result.summary(i, cumulative), cfg.currency),
                                     fontSize = 13.sp, color = Muted)
                             }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
                     SecondaryPill("⇪ Share CSV") {
-                        val csv = result.toCsv(cfg.currency)
+                        val csv = result.toCsv(cfg.currency, cumulative)
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/csv"
                             putExtra(Intent.EXTRA_SUBJECT, "${cfg.name} (${cfg.currency})")
@@ -3046,7 +3051,7 @@ fun ReportsScreen(state: AppState) {
                         Row {
                             Text("Month", Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             result.seriesNames.forEach {
-                                Text(it, Modifier.width(118.dp), fontWeight = FontWeight.Bold,
+                                Text(it, Modifier.width(136.dp), fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -3056,7 +3061,7 @@ fun ReportsScreen(state: AppState) {
                                 Text(m.toString(), Modifier.width(84.dp), fontSize = 12.sp, color = Muted)
                                 result.values.forEach { series ->
                                     val v = series[mi]
-                                    MoneyText(money(v, cfg.currency), Modifier.width(118.dp),
+                                    MoneyText(money(v, cfg.currency), Modifier.width(136.dp),
                                         fontSize = 12.sp,
                                         color = if (v.signum() < 0) Danger else Color.Unspecified)
                                 }
@@ -3064,10 +3069,11 @@ fun ReportsScreen(state: AppState) {
                         }
                         HorizontalDivider(color = DividerColor)
                         Row(Modifier.padding(vertical = 4.dp)) {
-                            Text("Total", Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(if (cumulative) "Latest" else "Total",
+                                Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             result.seriesNames.indices.forEach { si ->
-                                MoneyText(money(result.total(si), cfg.currency),
-                                    Modifier.width(118.dp),
+                                MoneyText(money(result.summary(si, cumulative), cfg.currency),
+                                    Modifier.width(136.dp),
                                     fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }

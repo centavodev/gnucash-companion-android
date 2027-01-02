@@ -134,6 +134,11 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.3.1** — Cumulative reports (net worth, balance trend, cumulative
+  custom) now summarise with the latest month in the legend, table
+  footer and CSV export instead of summing across months; flow
+  reports keep their period total. Wider monthly-table columns so
+  amounts no longer truncate.
 - **1.3.0** — Transaction filters (type, period, min/max amount,
   combining with search), a Net worth report (assets, liabilities
   and net, cumulative, in the selected currency — accounts in other

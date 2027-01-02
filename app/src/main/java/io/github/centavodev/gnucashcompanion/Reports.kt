@@ -29,7 +29,12 @@ data class ReportResult(
     val values: List<List<BigDecimal>>
 ) {
     fun total(series: Int): BigDecimal = values[series].fold(BigDecimal.ZERO) { a, b -> a + b }
-    fun toCsv(currency: String): String {
+    /** Latest month's value — the right summary for cumulative series
+     *  (net worth / balance trend), where summing months is meaningless. */
+    fun latest(series: Int): BigDecimal = values[series].lastOrNull() ?: BigDecimal.ZERO
+    fun summary(series: Int, cumulative: Boolean): BigDecimal =
+        if (cumulative) latest(series) else total(series)
+    fun toCsv(currency: String, cumulative: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("Month,").append(seriesNames.joinToString(",") { "\"$it ($currency)\"" }).append("\n")
         months.forEachIndexed { i, m ->
@@ -37,9 +42,10 @@ data class ReportResult(
                 .append(values.joinToString(",") { it[i].setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() })
                 .append("\n")
         }
-        sb.append("Total,").append(values.indices.joinToString(",") {
-            total(it).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
-        }).append("\n")
+        sb.append(if (cumulative) "Latest," else "Total,")
+            .append(values.indices.joinToString(",") {
+                summary(it, cumulative).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
+            }).append("\n")
         return sb.toString()
     }
 }
