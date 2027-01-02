@@ -3051,8 +3051,8 @@ fun ReportsScreen(state: AppState) {
                         Row {
                             Text("Month", Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             result.seriesNames.forEach {
-                                Text(it, Modifier.width(136.dp), fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(it, Modifier.width(164.dp), fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         HorizontalDivider(color = DividerColor)
@@ -3061,8 +3061,8 @@ fun ReportsScreen(state: AppState) {
                                 Text(m.toString(), Modifier.width(84.dp), fontSize = 12.sp, color = Muted)
                                 result.values.forEach { series ->
                                     val v = series[mi]
-                                    MoneyText(money(v, cfg.currency), Modifier.width(136.dp),
-                                        fontSize = 12.sp,
+                                    MoneyText(money(v, cfg.currency), Modifier.width(164.dp),
+                                        fontSize = 11.5.sp,
                                         color = if (v.signum() < 0) Danger else Color.Unspecified)
                                 }
                             }
@@ -3073,8 +3073,8 @@ fun ReportsScreen(state: AppState) {
                                 Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             result.seriesNames.indices.forEach { si ->
                                 MoneyText(money(result.summary(si, cumulative), cfg.currency),
-                                    Modifier.width(136.dp),
-                                    fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Modifier.width(164.dp),
+                                    fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                             }
                         }
                     }

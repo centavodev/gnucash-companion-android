@@ -134,6 +134,8 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.3.2** — Wider monthly-report table columns with slightly
+  smaller type, so amounts no longer cut off at the cents.
 - **1.3.1** — Cumulative reports (net worth, balance trend, cumulative
   custom) now summarise with the latest month in the legend, table
   footer and CSV export instead of summing across months; flow
