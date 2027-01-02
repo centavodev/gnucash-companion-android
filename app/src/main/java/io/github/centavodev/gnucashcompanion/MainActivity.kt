@@ -151,12 +151,21 @@ fun accountTypeLabel(type: String): String = when (type) {
     else -> type.lowercase().replaceFirstChar { it.uppercase() }
 }
 
-/** Money figures with tabular numerals so columns never jitter. */
+val LocalHideBalances = compositionLocalOf { false }
+
+/** Mask digits, keep sign/currency so layout and meaning stay. */
+fun maskedMoney(text: String): String =
+    text.map { if (it.isDigit()) '•' else it }.joinToString("")
+
+/** Money figures with tabular numerals so columns never jitter.
+ *  When hide-balances is on, every MoneyText masks itself, so no
+ *  screen can leak an amount by forgetting to check. */
 @Composable
 fun MoneyText(text: String, modifier: Modifier = Modifier,
               color: Color = Color.Unspecified, fontWeight: FontWeight? = null,
               fontSize: TextUnit = TextUnit.Unspecified) {
-    Text(text, modifier = modifier, color = color, fontWeight = fontWeight,
+    Text(if (LocalHideBalances.current) maskedMoney(text) else text,
+        modifier = modifier, color = color, fontWeight = fontWeight,
         fontSize = fontSize, maxLines = 1, softWrap = false,
         style = TextStyle(fontFeatureSettings = "tnum"))
 }
@@ -171,7 +180,53 @@ class Prefs(ctx: Context) {
     fun putBool(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
 }
 
+/** App-local favourite transaction. Stored in prefs only; never
+ *  written to the book XML. */
+data class TxnTemplate(val name: String, val description: String,
+                       val amount: String, val currency: String,
+                       val fromId: String, val toId: String, val memo: String)
+
+fun templateFromTxn(t: Txn): TxnTemplate? {
+    if (!t.simple) return null
+    val from = t.splits.firstOrNull { it.value.signum() < 0 } ?: return null
+    val to = t.splits.firstOrNull { it.value.signum() > 0 } ?: return null
+    return TxnTemplate(t.description.ifBlank { "Template" }, t.description,
+        t.amount.setScale(2).toPlainString(), t.currency,
+        from.accountId, to.accountId, from.memo)
+}
+
 class AppState(val prefs: Prefs) {
+    var hideBalances by mutableStateOf(prefs.getBool("hideBalances", false))
+    fun updateHideBalances(hide: Boolean) {
+        hideBalances = hide; prefs.putBool("hideBalances", hide); touch()
+    }
+    var templates by mutableStateOf(loadTemplates())
+    private fun loadTemplates(): List<TxnTemplate> = try {
+        val arr = org.json.JSONArray(prefs.get("txnTemplates"))
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            TxnTemplate(o.optString("name"), o.optString("description"),
+                o.optString("amount"), o.optString("currency", "PHP"),
+                o.optString("fromId"), o.optString("toId"), o.optString("memo"))
+        }
+    } catch (e: Exception) { emptyList() }
+    private fun saveTemplates() {
+        val arr = org.json.JSONArray()
+        templates.forEach { t -> arr.put(org.json.JSONObject()
+            .put("name", t.name).put("description", t.description)
+            .put("amount", t.amount).put("currency", t.currency)
+            .put("fromId", t.fromId).put("toId", t.toId).put("memo", t.memo)) }
+        prefs.put("txnTemplates", arr.toString())
+    }
+    fun addTemplate(t: TxnTemplate) {
+        templates = (listOf(t) + templates.filterNot {
+            it.description.equals(t.description, true) && it.fromId == t.fromId && it.toId == t.toId
+        }).take(20)
+        saveTemplates(); touch()
+    }
+    fun deleteTemplate(t: TxnTemplate) {
+        templates = templates - t; saveTemplates(); touch()
+    }
     var book by mutableStateOf<Book?>(null)
     var store by mutableStateOf<CloudStore?>(null)
     var file by mutableStateOf<CloudFile?>(null)
@@ -440,7 +495,8 @@ class MainActivity : ComponentActivity() {
                 outline = palette.divider, outlineVariant = palette.divider,
                 scrim = Color(0xFF07100C)
             )
-            CompositionLocalProvider(LocalLedger provides palette) {
+            CompositionLocalProvider(LocalLedger provides palette,
+                LocalHideBalances provides state.hideBalances) {
                 MaterialTheme(
                     colorScheme = scheme,
                     typography = Typography(
@@ -665,16 +721,18 @@ fun App(state: AppState) {
     var tab by remember { mutableStateOf(0) }
     var selectedAccount by remember { mutableStateOf<String?>(null) }
     var editTxn by remember { mutableStateOf<Txn?>(null) }
+    var duplicateTxn by remember { mutableStateOf<Txn?>(null) }
     var newTxnFor by remember { mutableStateOf<String?>(null) } // account id or "" for generic
     var showNewTxn by remember { mutableStateOf(false) }
     var confirmReload by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     val book = state.book
-    BackHandler(enabled = editTxn != null || showNewTxn || showAbout || showSettings ||
+    BackHandler(enabled = editTxn != null || duplicateTxn != null || showNewTxn || showAbout || showSettings ||
         selectedAccount != null || tab != 0) {
         when {
             editTxn != null -> editTxn = null
+            duplicateTxn != null -> duplicateTxn = null
             showNewTxn -> showNewTxn = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
@@ -686,7 +744,7 @@ fun App(state: AppState) {
     // A refreshed book is a new object graph: drop any editor holding
     // transaction objects from the previous copy. selectedAccount is a
     // GUID, stable across refresh, so navigation position is kept.
-    LaunchedEffect(state.book) { editTxn = null; showNewTxn = false }
+    LaunchedEffect(state.book) { editTxn = null; duplicateTxn = null; showNewTxn = false }
     LaunchedEffect(Unit) {
         if (state.book == null) {
             val uri = state.prefs.get("safFileUri")
@@ -769,6 +827,16 @@ fun App(state: AppState) {
                         }
                         Spacer(Modifier.width(8.dp))
                     }
+                    Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                        border = BorderStroke(1.dp, DividerColor)) {
+                        IconButton(onClick = { state.updateHideBalances(!state.hideBalances) },
+                            Modifier.size(44.dp)) {
+                            Icon(if (state.hideBalances) Icons.Filled.VisibilityOff
+                                 else Icons.Filled.Visibility,
+                                if (state.hideBalances) "Show balances" else "Hide balances")
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
                         border = BorderStroke(1.dp, DividerColor)) {
                         IconButton(onClick = { showSettings = true }, Modifier.size(44.dp)) {
@@ -854,9 +922,11 @@ fun App(state: AppState) {
                 selectedAccount != null -> AccountScreen(state, selectedAccount!!,
                     onBack = { selectedAccount = null },
                     onEditTxn = { editTxn = it },
+                    onDuplicateTxn = { duplicateTxn = it },
                     onAddTxn = { showNewTxn = true; newTxnFor = selectedAccount })
                 tab == 0 -> AccountsScreen(state) { selectedAccount = it }
-                tab == 1 -> TransactionsScreen(state) { editTxn = it }
+                tab == 1 -> TransactionsScreen(state, onEditTxn = { editTxn = it },
+                    onDuplicateTxn = { duplicateTxn = it })
                 tab == 2 -> ReportsScreen(state)
                 else -> ConnectScreen(state)
             }
@@ -867,6 +937,8 @@ fun App(state: AppState) {
         TxnEditor(state, null, newTxnFor?.takeIf { it.isNotBlank() }) { showNewTxn = false }
     }
     editTxn?.let { t -> if (book != null) TxnEditor(state, t, null) { editTxn = null } }
+    duplicateTxn?.let { t -> if (book != null)
+        TxnEditor(state, null, null, duplicateOf = t) { duplicateTxn = null } }
     if (state.conflict) {
         Dialog(onDismissRequest = { state.conflict = false }) {
             Surface(shape = RoundedCornerShape(28.dp), color = Card,
@@ -1033,6 +1105,50 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onAbout: () -> Unit,
                         state.accountsShowHidden = it
                         state.prefs.putBool("showHidden", it); state.touch()
                     })
+                }
+            }
+        }
+        item { SectionLabel("Privacy") }
+        item {
+            ListCard {
+                Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Hide balances", fontWeight = FontWeight.Bold)
+                        Text("Mask every amount in the app (eye in header too)",
+                            color = Muted, fontSize = 12.5.sp)
+                    }
+                    Switch(state.hideBalances, { state.updateHideBalances(it) })
+                }
+            }
+        }
+        item { SectionLabel("Templates") }
+        item {
+            ListCard {
+                if (state.templates.isEmpty()) {
+                    Text("No templates yet. Long-press a transaction, or use " +
+                        "“Save as template” in the entry sheet. Templates stay " +
+                        "in this app, never in the book.",
+                        Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                        color = Muted, fontSize = 12.5.sp, lineHeight = 18.sp)
+                }
+                state.templates.forEachIndexed { i, t ->
+                    if (i > 0) HorizontalDivider(color = DividerColor,
+                        modifier = Modifier.padding(start = 15.dp))
+                    Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, fontWeight = FontWeight.Bold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            Text("${state.book?.accounts?.get(t.fromId)?.name ?: "?"} → " +
+                                (state.book?.accounts?.get(t.toId)?.name ?: "?"),
+                                color = Muted, fontSize = 12.5.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { state.deleteTemplate(t) }) {
+                            Icon(Icons.Filled.Delete, "Delete template", tint = Danger)
+                        }
+                    }
                 }
             }
         }
@@ -1828,14 +1944,17 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
     editAccount?.let { AccountEditor(state, it) { editAccount = null } }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
-                  onEditTxn: (Txn) -> Unit, onAddTxn: () -> Unit) {
+                  onEditTxn: (Txn) -> Unit, onDuplicateTxn: (Txn) -> Unit,
+                  onAddTxn: () -> Unit) {
     val book = state.book ?: return
     @Suppress("UNUSED_EXPRESSION") state.version
     val account = book.accounts[accountId] ?: run { onBack(); return }
     var editAccount by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var menuTxn by remember { mutableStateOf<Txn?>(null) }
     val entries = remember(accountId, state.version) { book.txnsFor(accountId) }
     val balance = remember(accountId, state.version) { book.subtreeValueIn(accountId, account.commodityId, book.balancesByAccount()) }
     val ownBalance = remember(accountId, state.version) { book.balance(accountId, false) }
@@ -1863,7 +1982,9 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
                 modifier = Modifier.padding(top = 6.dp, bottom = 3.dp),
                 color = if (shownBalance.signum() < 0) Danger else Color.Unspecified)
             Text(if (balance.compareTo(ownBalance) != 0)
-                    "Includes sub-accounts · own transactions only: ${money(ownBalance, account.commodityId)}"
+                    "Includes sub-accounts · own transactions only: " +
+                        (if (state.hideBalances) maskedMoney(money(ownBalance, account.commodityId))
+                         else money(ownBalance, account.commodityId))
                  else "Includes sub-accounts",
                 color = Muted, fontSize = 12.5.sp)
             Spacer(Modifier.height(18.dp))
@@ -1901,7 +2022,9 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
                             .border(1.dp, DividerColor, segShape)) {
                             if (idx > 0) HorizontalDivider(color = DividerColor,
                                 modifier = Modifier.padding(start = 69.dp))
-                            Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
+                            Row(Modifier.fillMaxWidth()
+                                    .combinedClickable(onClick = { onEditTxn(t) },
+                                        onLongClick = { menuTxn = t })
                                 .padding(horizontal = 15.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 AvatarChip(
@@ -1933,6 +2056,25 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
                 }
         }
     }
+    menuTxn?.let { t ->
+        AlertDialog(onDismissRequest = { menuTxn = null },
+            title = { Text(t.description.ifBlank { "(no description)" }) },
+            text = { Text(if (t.simple) "Duplicate opens a new transaction prefilled from this one, dated today."
+                          else "Multi-split transactions can't be duplicated or templated here.") },
+            confirmButton = {
+                if (t.simple) TextButton(onClick = { menuTxn = null; onDuplicateTxn(t) }) {
+                    Text("Duplicate")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (t.simple) TextButton(onClick = {
+                        templateFromTxn(t)?.let { state.addTemplate(it) }; menuTxn = null
+                    }) { Text("Save as template") }
+                    TextButton(onClick = { menuTxn = null }) { Text("Cancel") }
+                }
+            })
+    }
     if (editAccount) AccountEditor(state, account,
         onDelete = { editAccount = false; confirmDelete = true }) { editAccount = false }
     if (confirmDelete) {
@@ -1950,11 +2092,14 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
+fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit,
+                       onDuplicateTxn: (Txn) -> Unit) {
     val book = state.book ?: return
     @Suppress("UNUSED_EXPRESSION") state.version
     var query by remember { mutableStateOf("") }
+    var menuTxn by remember { mutableStateOf<Txn?>(null) }
     val list = remember(query, state.version) {
         book.txns.filter {
             query.isBlank() || it.description.contains(query, true) ||
@@ -2008,7 +2153,9 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
                         .border(1.dp, DividerColor, segShape)) {
                         if (idx > 0) HorizontalDivider(color = DividerColor,
                             modifier = Modifier.padding(start = 69.dp))
-                        Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
+                        Row(Modifier.fillMaxWidth()
+                                .combinedClickable(onClick = { onEditTxn(t) },
+                                    onLongClick = { menuTxn = t })
                             .padding(horizontal = 15.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             AvatarChip(when {
@@ -2059,6 +2206,25 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
                 }
             }
         }
+    }
+    menuTxn?.let { t ->
+        AlertDialog(onDismissRequest = { menuTxn = null },
+            title = { Text(t.description.ifBlank { "(no description)" }) },
+            text = { Text(if (t.simple) "Duplicate opens a new transaction prefilled from this one, dated today."
+                          else "Multi-split transactions can't be duplicated or templated here.") },
+            confirmButton = {
+                if (t.simple) TextButton(onClick = { menuTxn = null; onDuplicateTxn(t) }) {
+                    Text("Duplicate")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (t.simple) TextButton(onClick = {
+                        templateFromTxn(t)?.let { state.addTemplate(it) }; menuTxn = null
+                    }) { Text("Save as template") }
+                    TextButton(onClick = { menuTxn = null }) { Text("Cancel") }
+                }
+            })
     }
 }
 
@@ -2143,18 +2309,22 @@ fun SimpleDropdown(label: String, options: List<String>, selected: String, onPic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone: () -> Unit) {
+fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?,
+              duplicateOf: Txn? = null, onDone: () -> Unit) {
     val book = state.book ?: return
     val simple = existing == null || existing.simple
-    var dateText by remember { mutableStateOf((existing?.date ?: LocalDate.now()).toString()) }
-    var description by remember { mutableStateOf(existing?.description ?: "") }
-    var amountText by remember { mutableStateOf(existing?.amount?.setScale(2)?.toPlainString() ?: "") }
-    var currency by remember { mutableStateOf(existing?.currency ?: "PHP") }
-    var memo by remember { mutableStateOf(existing?.splits?.firstOrNull()?.memo ?: "") }
+    // Duplicate: prefill from source, date today, save creates a new txn.
+    val src = existing ?: duplicateOf
+    var dateText by remember { mutableStateOf(
+        (if (duplicateOf != null) LocalDate.now() else existing?.date ?: LocalDate.now()).toString()) }
+    var description by remember { mutableStateOf(src?.description ?: "") }
+    var amountText by remember { mutableStateOf(src?.amount?.setScale(2)?.toPlainString() ?: "") }
+    var currency by remember { mutableStateOf(src?.currency ?: "PHP") }
+    var memo by remember { mutableStateOf(src?.splits?.firstOrNull()?.memo ?: "") }
     var fromId by remember { mutableStateOf(
-        existing?.splits?.firstOrNull { it.value.signum() < 0 }?.accountId ?: presetAccountId) }
+        src?.splits?.firstOrNull { it.value.signum() < 0 }?.accountId ?: presetAccountId) }
     var toId by remember { mutableStateOf(
-        existing?.splits?.firstOrNull { it.value.signum() > 0 }?.accountId) }
+        src?.splits?.firstOrNull { it.value.signum() > 0 }?.accountId) }
     var error by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     val datePicker = rememberDatePickerState(
@@ -2241,7 +2411,11 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
         Column(Modifier.fillMaxHeight(0.94f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(if (existing == null) "New transaction" else "Edit transaction",
+                Text(when {
+                        duplicateOf != null -> "Duplicate transaction"
+                        existing == null -> "New transaction"
+                        else -> "Edit transaction"
+                    },
                     fontWeight = FontWeight.Bold, fontSize = 22.sp,
                     letterSpacing = (-0.4).sp,
                     modifier = Modifier.weight(1f))
@@ -2274,6 +2448,24 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                                 Text(book.accounts[s.accountId]?.let { book.fullName(it) } ?: s.accountId,
                                     Modifier.weight(1f), fontSize = 13.sp)
                                 MoneyText(money(s.value, existing.currency), fontSize = 13.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (existing == null && simple && state.templates.isNotEmpty()) {
+                        Text("Templates", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.1.sp, color = Muted)
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.templates.forEach { t ->
+                                MockChip("★ " + t.name) {
+                                    description = t.description; amountText = t.amount
+                                    currency = t.currency; memo = t.memo
+                                    if (book.accounts.containsKey(t.fromId)) fromId = t.fromId
+                                    if (book.accounts.containsKey(t.toId)) toId = t.toId
+                                    if (t.memo.isNotBlank()) showMemo = true
+                                }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -2346,6 +2538,9 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                                     unfocusedContainerColor = Color.Transparent,
                                     focusedIndicatorColor = Color.Transparent,
                                     unfocusedIndicatorColor = Color.Transparent),
+                                visualTransformation = if (state.hideBalances)
+                                    PasswordVisualTransformation() else
+                                    androidx.compose.ui.text.input.VisualTransformation.None,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth())
@@ -2438,6 +2633,16 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                 TextButton(onClick = onDone) {
                     Text("Cancel", color = Accent, fontWeight = FontWeight.ExtraBold)
                 }
+                if (simple && fromId != null && toId != null &&
+                    amountText.replace(",", "").toBigDecimalOrNull() != null) {
+                    TextButton(onClick = {
+                        state.addTemplate(TxnTemplate(
+                            description.ifBlank { "Template" }, description,
+                            amountText.replace(",", ""), currency,
+                            fromId!!, toId!!, memo))
+                        error = "Saved as template (app-local, not in book)."
+                    }) { Text("☆ Template", color = Accent, fontWeight = FontWeight.ExtraBold) }
+                }
                 Spacer(Modifier.width(8.dp))
                 PrimaryPill(if (existing == null) "Add transaction" else "Save changes",
                     Modifier.weight(1f)) { saveTxn() }
@@ -2459,7 +2664,10 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
     if (confirmDelete && existing != null) {
         AlertDialog(onDismissRequest = { confirmDelete = false },
             title = { Text("Delete transaction?") },
-            text = { Text("“${existing.description}” ${money(existing.amount, existing.currency)} on ${existing.date}. " +
+            text = { Text("“${existing.description}” " +
+                (if (state.hideBalances) maskedMoney(money(existing.amount, existing.currency))
+                 else money(existing.amount, existing.currency)) +
+                " on ${existing.date}. " +
                 "A cloud backup is made before the save.") },
             confirmButton = {
                 TextButton(onClick = { book.deleteTxn(existing); state.edited(); confirmDelete = false; onDone() }) {

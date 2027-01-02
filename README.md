@@ -134,6 +134,12 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.2.0** — Hide balances (eye toggle in the header, or
+  Settings → Privacy) masks every amount in the app. Long-press a
+  transaction to duplicate it (prefilled, dated today) or save it as
+  a template; templates are app-local favourites shown as chips in
+  the entry sheet and managed in Settings — they are never written
+  to the book.
 - **1.1.4** — Reports chart legend now wraps to a second line instead
   of cutting off the last amount (Expenses) at the card edge. No data
   or sync behaviour changes.
