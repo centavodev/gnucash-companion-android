@@ -163,10 +163,11 @@ fun maskedMoney(text: String): String =
 @Composable
 fun MoneyText(text: String, modifier: Modifier = Modifier,
               color: Color = Color.Unspecified, fontWeight: FontWeight? = null,
-              fontSize: TextUnit = TextUnit.Unspecified) {
+              fontSize: TextUnit = TextUnit.Unspecified,
+              textAlign: TextAlign? = null) {
     Text(if (LocalHideBalances.current) maskedMoney(text) else text,
         modifier = modifier, color = color, fontWeight = fontWeight,
-        fontSize = fontSize, maxLines = 1, softWrap = false,
+        fontSize = fontSize, maxLines = 1, softWrap = false, textAlign = textAlign,
         style = TextStyle(fontFeatureSettings = "tnum"))
 }
 
@@ -3047,22 +3048,26 @@ fun ReportsScreen(state: AppState) {
         }
             item {
                 SectionCard("Monthly table") {
-                    Column(Modifier.horizontalScroll(rememberScrollState())) {
+                    // Fit to screen: fixed month column, series share the rest.
+                    // Fixed wide columns + horizontal scroll left the right
+                    // column cut at the screen edge in the initial position.
+                    Column {
                         Row {
-                            Text("Month", Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Month", Modifier.width(64.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             result.seriesNames.forEach {
-                                Text(it, Modifier.width(164.dp), fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(it, Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End)
                             }
                         }
                         HorizontalDivider(color = DividerColor)
                         result.months.forEachIndexed { mi, m ->
                             Row(Modifier.padding(vertical = 4.dp)) {
-                                Text(m.toString(), Modifier.width(84.dp), fontSize = 12.sp, color = Muted)
+                                Text(m.toString(), Modifier.width(64.dp), fontSize = 11.sp, color = Muted)
                                 result.values.forEach { series ->
                                     val v = series[mi]
-                                    MoneyText(money(v, cfg.currency), Modifier.width(164.dp),
-                                        fontSize = 11.5.sp,
+                                    MoneyText(money(v, cfg.currency), Modifier.weight(1f),
+                                        fontSize = 11.sp, textAlign = TextAlign.End,
                                         color = if (v.signum() < 0) Danger else Color.Unspecified)
                                 }
                             }
@@ -3070,11 +3075,11 @@ fun ReportsScreen(state: AppState) {
                         HorizontalDivider(color = DividerColor)
                         Row(Modifier.padding(vertical = 4.dp)) {
                             Text(if (cumulative) "Latest" else "Total",
-                                Modifier.width(84.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Modifier.width(64.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             result.seriesNames.indices.forEach { si ->
                                 MoneyText(money(result.summary(si, cumulative), cfg.currency),
-                                    Modifier.width(164.dp),
-                                    fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                    Modifier.weight(1f), textAlign = TextAlign.End,
+                                    fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             }
                         }
                     }
