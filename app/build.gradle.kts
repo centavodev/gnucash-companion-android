@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.centavodev.gnucashcompanion"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.1.3"
+        versionCode = 18
+        versionName = "1.1.4"
     }
     buildTypes { release { isMinifyEnabled = false } }
     buildFeatures { compose = true }

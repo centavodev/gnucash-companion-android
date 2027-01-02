@@ -2587,7 +2587,10 @@ fun ReportsScreen(state: AppState) {
                     Spacer(Modifier.height(10.dp))
                     ReportChart(result)
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    // FlowRow: legend entries wrap instead of the last
+                    // amount (Expenses) cutting off at the card edge.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         result.seriesNames.forEachIndexed { i, name ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(10.dp).clip(CircleShape).background(

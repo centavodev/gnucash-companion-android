@@ -134,6 +134,9 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.1.4** — Reports chart legend now wraps to a second line instead
+  of cutting off the last amount (Expenses) at the card edge. No data
+  or sync behaviour changes.
 - **1.1.3** — Chip rows now wrap to a second line instead of cutting
   off at the right edge: Accounts filter chips, Reports chips and
   saved-report name chips all fit fully on screen. No data or sync
