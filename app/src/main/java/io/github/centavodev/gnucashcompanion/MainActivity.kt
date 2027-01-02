@@ -747,19 +747,23 @@ fun App(state: AppState) {
                             }
                         }
                     }
-                    if (book != null) {
+                    // Single status pill: the sync pill under the title
+                    // ("Saved in … · backup …" / "Unsaved …"). The top-right
+                    // pill is only the manual Save action, shown while dirty;
+                    // a clean book no longer shows a duplicate "Saved" pill.
+                    if (book != null && book.dirty) {
                         Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
                             border = BorderStroke(1.dp, DividerColor)) {
                             TextButton(onClick = { state.save("manual") },
                                 enabled = !state.busy, shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                                 Icon(Icons.Filled.Check, "Save now (backs up first)",
-                                    tint = if (book.dirty) Warning else Accent,
+                                    tint = Warning,
                                     modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (book.dirty) "Save" else "Saved",
+                                Text("Save",
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (book.dirty) Warning else Accent)
+                                    color = Warning)
                             }
                         }
                         Spacer(Modifier.width(8.dp))
@@ -784,7 +788,11 @@ fun App(state: AppState) {
                     "Book" to Icons.Filled.MenuBook).forEachIndexed { i, (label, icon) ->
                     NavigationBarItem(selected = tab == i && !showSettings && !showAbout,
                         onClick = { tab = i; selectedAccount = null; showSettings = false; showAbout = false },
-                        icon = { Icon(icon, label) }, label = { Text(label) },
+                        icon = { Icon(icon, label) },
+                        // "Transactions" wrapped and cropped at the default
+                        // label size; 11sp single-line fits a quarter-width item.
+                        label = { Text(label, fontSize = 11.sp, maxLines = 1,
+                            softWrap = false, overflow = TextOverflow.Ellipsis) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = LocalLedger.current.onPrimaryContainer,
                             selectedTextColor = LocalLedger.current.ink,
@@ -1713,7 +1721,10 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                     expanded = emptySet(); state.accountsExpanded = expanded }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = state.accountsListState) {
+        // Bottom padding clears the 52dp extended FAB (+ its margin) so
+        // the last rows/amounts can scroll fully out from behind it.
+        LazyColumn(Modifier.fillMaxSize(), state = state.accountsListState,
+            contentPadding = PaddingValues(bottom = 112.dp)) {
             if (rows.isEmpty()) item {
                 Text(if (query.isNotBlank()) "No accounts match “$query”."
                      else "No accounts to show — try turning off Hide zero.",
@@ -1738,11 +1749,11 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                 val display = if (a.type == "INCOME" || a.type == "LIABILITY" || a.type == "CREDIT" || a.type == "EQUITY")
                     bal.negate() else bal
                 if (rowIndex > 0) HorizontalDivider(color = DividerColor,
-                    modifier = Modifier.padding(start = (69 + depth * 20).dp))
+                    modifier = Modifier.padding(start = (63 + depth * 14).dp))
                 Row(Modifier.fillMaxWidth().combinedClickable(
                         onClick = { onOpen(a.id) },
                         onLongClick = { menuAccount = a })
-                    .padding(start = (15 + depth * 20).dp, end = 15.dp, top = 11.dp, bottom = 11.dp),
+                    .padding(start = (15 + depth * 14).dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (query.isBlank() && book.childrenOf(a.id).isNotEmpty()) {
                         IconButton(onClick = {
@@ -1765,28 +1776,29 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                         "EXPENSE", "CREDIT", "LIABILITY" -> AvatarKind.CORAL
                         "STOCK", "MUTUAL" -> AvatarKind.GOLD
                         else -> AvatarKind.MINT
-                    })
-                    Spacer(Modifier.width(12.dp))
+                    }, size = 38)
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
+                        // Two lines before ellipsising: long amounts no
+                        // longer squeeze names to "Current A…".
                         Text(if (query.isNotBlank()) book.fullName(a) else a.name,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Bold, lineHeight = 19.sp,
                             color = if (a.placeholder) Muted else Color.Unspecified,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(if (a.placeholder) "Group"
                              else "${accountTypeLabel(a.type)} · ${currencySymbol(a.commodityId)}",
                             fontSize = 12.5.sp, color = Muted,
                             modifier = Modifier.padding(top = 2.dp))
                     }
-                    MoneyText(money(display, a.commodityId), modifier = Modifier.padding(start = 8.dp),
+                    MoneyText(money(display, a.commodityId), modifier = Modifier.padding(start = 6.dp),
                         color = when {
                             isCategory -> Muted
                             display.signum() < 0 -> Danger
                             else -> Color.Unspecified
-                        }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
                 }
             }
-            item { Spacer(Modifier.height(96.dp)) }
         }
     }
     if (newAccount) AccountEditor(state, null) { newAccount = false }
@@ -1859,7 +1871,8 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
                 SecondaryPill("▣ Receipt") { onAddTxn() }
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 112.dp)) {
             if (entries.isEmpty()) item {
                 Text("No transactions yet. Tap Add transaction to record the first one.",
                     Modifier.padding(24.dp), color = Muted, fontSize = 14.sp)
@@ -1915,7 +1928,6 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
                         }
                     }
                 }
-            item { Spacer(Modifier.height(80.dp)) }
         }
     }
     if (editAccount) AccountEditor(state, account,
@@ -1953,7 +1965,8 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
         Text("Showing ${list.size} most recent entries",
             Modifier.padding(horizontal = 22.dp, vertical = 2.dp),
             color = Muted, fontSize = 12.5.sp)
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 112.dp)) {
             if (list.isEmpty()) item {
                 Text(if (query.isNotBlank()) "No transactions match “$query”."
                      else "No transactions yet.",
@@ -2042,7 +2055,6 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
                     }
                 }
             }
-            item { Spacer(Modifier.height(80.dp)) }
         }
     }
 }

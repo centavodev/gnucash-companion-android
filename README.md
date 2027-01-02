@@ -134,6 +134,11 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.1.2** — Device-screenshot fixes: bottom-nav labels stay on one
+  line ("Transactions" no longer wraps), account names get two lines
+  and more width before truncating, the duplicate "Saved" pill is gone
+  (manual Save appears only with unsaved changes), and lists scroll
+  clear of the Transaction button. No data or sync behaviour changes.
 - **1.1.1** — Ledger Mint layout now matches the design mockups: card
   lists with tinted avatars, cash summary hero card, pill search and
   filter chips, custom header with sync pill, redesigned account
