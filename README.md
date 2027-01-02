@@ -134,6 +134,10 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.1.3** — Chip rows now wrap to a second line instead of cutting
+  off at the right edge: Accounts filter chips, Reports chips and
+  saved-report name chips all fit fully on screen. No data or sync
+  behaviour changes.
 - **1.1.2** — Device-screenshot fixes: bottom-nav labels stay on one
   line ("Transactions" no longer wraps), account names get two lines
   and more width before truncating, the duplicate "Saved" pill is gone

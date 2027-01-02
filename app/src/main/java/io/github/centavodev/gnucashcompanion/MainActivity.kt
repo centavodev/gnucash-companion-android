@@ -26,6 +26,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -1618,7 +1619,7 @@ fun Book.depthOf(a: Account): Int {
         cur = accounts[pid] ?: return d; if (cur.isRoot) return d; d++ }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
     val book = state.book ?: return
@@ -1703,9 +1704,11 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                 }
             }
         }
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-            .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // FlowRow, not a scrolling Row: every chip must fit on screen,
+        // wrapping to a second line instead of cutting off at the edge.
+        FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MockChip("Hide zero", hideZero) {
                 hideZero = !hideZero
                 state.prefs.put("hideZero", if (hideZero) "1" else "0")
@@ -2512,6 +2515,7 @@ fun AccountEditor(state: AppState, existing: Account?, onDelete: (() -> Unit)? =
 }
 
 // ---------------- Reports ----------------
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportsScreen(state: AppState) {
     val book = state.book ?: return
@@ -2547,9 +2551,9 @@ fun ReportsScreen(state: AppState) {
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MockChip("Monthly summary",
                     cfg.kind == ReportKind.INCOME_VS_EXPENSE) {
                     cfg = cfg.copy(kind = ReportKind.INCOME_VS_EXPENSE) }
@@ -2671,10 +2675,10 @@ fun ReportsScreen(state: AppState) {
                 }
                 if (savedNames.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         savedNames.forEach { n ->
                             MockChip(n, cfg.name == n) { loadConfig(n) }
-                            Spacer(Modifier.width(6.dp))
                         }
                     }
                 }
