@@ -14,6 +14,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -23,6 +28,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,25 +73,36 @@ data class LedgerPalette(
     val primary: Color, val onPrimary: Color,
     val primaryContainer: Color, val onPrimaryContainer: Color,
     val secondary: Color, val warning: Color, val warningContainer: Color,
-    val danger: Color, val divider: Color
+    val danger: Color, val dangerContainer: Color, val divider: Color,
+    val chip: Color, val expense: Color,
+    val blueBg: Color, val blueFg: Color, val coralBg: Color, val coralFg: Color,
+    val goldBg: Color, val goldFg: Color
 )
 val LightLedger = LedgerPalette(
     background = Color(0xFFF7F5EF), surface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFFEFEBE0), ink = Color(0xFF17211D),
-    muted = Color(0xFF5C6B64), primary = Color(0xFF087F5B),
+    muted = Color(0xFF52635A), primary = Color(0xFF087F5B),
     onPrimary = Color(0xFFFFFFFF), primaryContainer = Color(0xFFCFF3E2),
     onPrimaryContainer = Color(0xFF06402D), secondary = Color(0xFF3567C9),
-    warning = Color(0xFF9A6200), warningContainer = Color(0xFFFFF0C2),
-    danger = Color(0xFFB3261E), divider = Color(0xFFE3DED0)
+    warning = Color(0xFF7A4D00), warningContainer = Color(0xFFFFF0C2),
+    danger = Color(0xFFB3261E), dangerContainer = Color(0xFFFDECEA),
+    divider = Color(0xFFE3DED2), chip = Color(0xFFE9F5EE), expense = Color(0xFFE56B55),
+    blueBg = Color(0xFFDFEAFF), blueFg = Color(0xFF234F9C),
+    coralBg = Color(0xFFFFE3DC), coralFg = Color(0xFF8C3826),
+    goldBg = Color(0xFFFFF0C2), goldFg = Color(0xFF7A4D00)
 )
 val DarkLedger = LedgerPalette(
     background = Color(0xFF0E1513), surface = Color(0xFF17211E),
     surfaceVariant = Color(0xFF1E2B27), ink = Color(0xFFEAF3EF),
     muted = Color(0xFFA8BBB3), primary = Color(0xFF2DD4A7),
     onPrimary = Color(0xFF052E22), primaryContainer = Color(0xFF0C3B2E),
-    onPrimaryContainer = Color(0xFFCFF3E2), secondary = Color(0xFF8FB2F5),
-    warning = Color(0xFFF5C15C), warningContainer = Color(0xFF3A2E10),
-    danger = Color(0xFFFF8A80), divider = Color(0xFF26332E)
+    onPrimaryContainer = Color(0xFFB9F4DF), secondary = Color(0xFF8FB2F5),
+    warning = Color(0xFFF5C15C), warningContainer = Color(0xFF3A2D10),
+    danger = Color(0xFFFF8A80), dangerContainer = Color(0xFF3C1D1A),
+    divider = Color(0xFF2A3833), chip = Color(0xFF193129), expense = Color(0xFFE56B55),
+    blueBg = Color(0xFF1D315C), blueFg = Color(0xFFBCD2FF),
+    coralBg = Color(0xFF47251E), coralFg = Color(0xFFFFC4B3),
+    goldBg = Color(0xFF3A2D10), goldFg = Color(0xFFF5C15C)
 )
 val LocalLedger = staticCompositionLocalOf { DarkLedger }
 
@@ -138,7 +156,8 @@ fun MoneyText(text: String, modifier: Modifier = Modifier,
               color: Color = Color.Unspecified, fontWeight: FontWeight? = null,
               fontSize: TextUnit = TextUnit.Unspecified) {
     Text(text, modifier = modifier, color = color, fontWeight = fontWeight,
-        fontSize = fontSize, style = TextStyle(fontFeatureSettings = "tnum"))
+        fontSize = fontSize, maxLines = 1, softWrap = false,
+        style = TextStyle(fontFeatureSettings = "tnum"))
 }
 
 class Prefs(ctx: Context) {
@@ -366,34 +385,88 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             val palette = if (dark) DarkLedger else LightLedger
+            // Every Material role is pinned to the palette: leaving roles
+            // unspecified leaks stock Material lavender/grey into chips,
+            // switches, dialogs, menus and text fields.
             val scheme = if (dark) darkColorScheme(
                 primary = palette.primary, onPrimary = palette.onPrimary,
                 primaryContainer = palette.primaryContainer,
                 onPrimaryContainer = palette.onPrimaryContainer,
-                secondary = palette.secondary, background = palette.background,
-                onBackground = palette.ink, surface = palette.surface,
-                onSurface = palette.ink, surfaceVariant = palette.surfaceVariant,
-                onSurfaceVariant = palette.muted, error = palette.danger,
-                outlineVariant = palette.divider
+                secondary = palette.secondary, onSecondary = palette.background,
+                secondaryContainer = palette.chip, onSecondaryContainer = palette.ink,
+                tertiary = palette.secondary, onTertiary = palette.background,
+                tertiaryContainer = palette.blueBg, onTertiaryContainer = palette.blueFg,
+                background = palette.background, onBackground = palette.ink,
+                surface = palette.surface, onSurface = palette.ink,
+                surfaceVariant = palette.surfaceVariant,
+                onSurfaceVariant = palette.muted, surfaceTint = Color.Transparent,
+                surfaceBright = palette.surfaceVariant, surfaceDim = palette.background,
+                surfaceContainerLowest = palette.background,
+                surfaceContainerLow = palette.surface,
+                surfaceContainer = palette.surface,
+                surfaceContainerHigh = palette.surface,
+                surfaceContainerHighest = palette.surfaceVariant,
+                inverseSurface = palette.ink, inverseOnSurface = palette.background,
+                inversePrimary = palette.primary,
+                error = palette.danger, onError = palette.background,
+                errorContainer = palette.dangerContainer,
+                onErrorContainer = palette.danger,
+                outline = palette.divider, outlineVariant = palette.divider,
+                scrim = Color(0xFF07100C)
             ) else lightColorScheme(
                 primary = palette.primary, onPrimary = palette.onPrimary,
                 primaryContainer = palette.primaryContainer,
                 onPrimaryContainer = palette.onPrimaryContainer,
-                secondary = palette.secondary, background = palette.background,
-                onBackground = palette.ink, surface = palette.surface,
-                onSurface = palette.ink, surfaceVariant = palette.surfaceVariant,
-                onSurfaceVariant = palette.muted, error = palette.danger,
-                outlineVariant = palette.divider
+                secondary = palette.secondary, onSecondary = Color.White,
+                secondaryContainer = palette.chip, onSecondaryContainer = palette.ink,
+                tertiary = palette.secondary, onTertiary = Color.White,
+                tertiaryContainer = palette.blueBg, onTertiaryContainer = palette.blueFg,
+                background = palette.background, onBackground = palette.ink,
+                surface = palette.surface, onSurface = palette.ink,
+                surfaceVariant = palette.surfaceVariant,
+                onSurfaceVariant = palette.muted, surfaceTint = Color.Transparent,
+                surfaceBright = palette.surface, surfaceDim = palette.surfaceVariant,
+                surfaceContainerLowest = palette.surface,
+                surfaceContainerLow = palette.surface,
+                surfaceContainer = palette.surface,
+                surfaceContainerHigh = palette.surface,
+                surfaceContainerHighest = palette.surfaceVariant,
+                inverseSurface = palette.ink, inverseOnSurface = palette.background,
+                inversePrimary = palette.primary,
+                error = palette.danger, onError = Color.White,
+                errorContainer = palette.dangerContainer,
+                onErrorContainer = palette.danger,
+                outline = palette.divider, outlineVariant = palette.divider,
+                scrim = Color(0xFF07100C)
             )
             CompositionLocalProvider(LocalLedger provides palette) {
                 MaterialTheme(
                     colorScheme = scheme,
+                    typography = Typography(
+                        headlineLarge = TextStyle(fontSize = 36.sp, lineHeight = 38.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-1.2).sp),
+                        headlineMedium = TextStyle(fontSize = 27.sp, lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+                        titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 27.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+                        titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp,
+                            fontWeight = FontWeight.SemiBold),
+                        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+                        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                        bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp),
+                        labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold),
+                        labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold),
+                        labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                    ),
                     shapes = Shapes(
                         extraSmall = RoundedCornerShape(8.dp),
                         small = RoundedCornerShape(12.dp),
                         medium = RoundedCornerShape(16.dp),
                         large = RoundedCornerShape(20.dp),
-                        extraLarge = RoundedCornerShape(24.dp)
+                        extraLarge = RoundedCornerShape(28.dp)
                     )
                 ) { Surface(color = palette.background) { App(state) } }
             }
@@ -436,6 +509,156 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+
+// ---- Ledger Mint mockup components ----
+// Mockup spec: content inset 18dp, cards white surface / 1dp hairline /
+// 24dp radius / 18dp padding / soft shadow, list rows inside cards.
+@Composable
+fun LedgerCard(modifier: Modifier = Modifier, container: Color = Card,
+               content: @Composable ColumnScope.() -> Unit) {
+    Card(modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
+        border = BorderStroke(1.dp, DividerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Column(Modifier.padding(18.dp), content = content)
+    }
+}
+
+@Composable
+fun SectionLabel(text: String) {
+    Text(text.uppercase(), Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 9.dp),
+        fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 1.0.sp, color = Muted)
+}
+
+@Composable
+fun ListCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Card),
+        border = BorderStroke(1.dp, DividerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Column(content = content)
+    }
+}
+
+enum class AvatarKind { MINT, BLUE, CORAL, GOLD }
+@Composable
+fun AvatarChip(icon: androidx.compose.ui.graphics.vector.ImageVector,
+               kind: AvatarKind = AvatarKind.MINT, size: Int = 42) {
+    val p = LocalLedger.current
+    val (bg, fg) = when (kind) {
+        AvatarKind.MINT -> p.chip to p.primary
+        AvatarKind.BLUE -> p.blueBg to p.blueFg
+        AvatarKind.CORAL -> p.coralBg to p.coralFg
+        AvatarKind.GOLD -> p.goldBg to p.goldFg
+    }
+    Box(Modifier.size(size.dp).clip(CircleShape).background(bg),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size((size * 0.48f).dp))
+    }
+}
+
+@Composable
+fun ScreenHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null,
+                 trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, DividerColor)) {
+                IconButton(onClick = onBack, Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.ArrowBack, "Back")
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 21.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 12.5.sp,
+                modifier = Modifier.padding(top = 3.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+@Composable
+fun SearchPill(query: String, placeholder: String, modifier: Modifier = Modifier,
+               onChange: (String) -> Unit) {
+    TextField(query, onChange, placeholder = { Text(placeholder, color = Muted) },
+        leadingIcon = { Icon(Icons.Filled.Search, null, tint = Muted) },
+        singleLine = true, shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Tonal, unfocusedContainerColor = Tonal,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            focusedTextColor = LocalLedger.current.ink,
+            unfocusedTextColor = LocalLedger.current.ink),
+        modifier = modifier.fillMaxWidth().height(64.dp).padding(horizontal = 18.dp, vertical = 6.dp))
+}
+
+@Composable
+fun MockChip(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    // Box, not Surface(onClick)/FilterChip: those enforce a 48dp minimum
+    // interactive height, which made the v1.1.0 chips far taller than
+    // the mockup's ~34dp.
+    Box(Modifier.clip(CircleShape)
+            .background(if (selected) LocalLedger.current.primaryContainer else Card)
+            .then(if (selected) Modifier
+                  else Modifier.border(1.dp, DividerColor, CircleShape))
+            .clickable { onClick() }
+            .padding(horizontal = 13.dp, vertical = 9.dp)) {
+        Text((if (selected) "✓ " else "") + label,
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            color = if (selected) LocalLedger.current.onPrimaryContainer else Muted)
+    }
+}
+
+@Composable
+fun PrimaryPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 52.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+fun SecondaryPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 52.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = LocalLedger.current.primaryContainer,
+            contentColor = LocalLedger.current.onPrimaryContainer),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+fun StatusChip(text: String, setup: Boolean = false) {
+    Surface(shape = CircleShape,
+        color = if (setup) Tonal else LocalLedger.current.primaryContainer) {
+        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+            color = if (setup) Muted else LocalLedger.current.onPrimaryContainer)
+    }
+}
+
+@Composable
+fun MonthHeader(label: String, trailing: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
+            modifier = Modifier.weight(1f))
+        if (trailing != null) MoneyText(trailing, fontSize = 13.sp, color = Muted)
+    }
+}
+
 @Composable
 fun App(state: AppState) {
     var tab by remember { mutableStateOf(0) }
@@ -479,27 +702,34 @@ fun App(state: AppState) {
     Scaffold(
         containerColor = Bg,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(state.file?.name ?: "GnuCash Companion", fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp)
-                        // Sync status pill: icon + words, amber only when
-                        // the book needs attention (unsaved/conflict/failed).
+            // Mockup header: book name 21sp, sync pill in primary-container,
+            // circular white Save / Refresh / gear. Pushed screens
+            // (detail/Settings/About) draw their own header instead.
+            if (!showSettings && !showAbout && selectedAccount == null) {
+                Row(Modifier.fillMaxWidth().background(Bg)
+                        .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(state.file?.name?.removeSuffix(".gnucash") ?: "GnuCash Companion",
+                            fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 24.sp,
+                            letterSpacing = (-0.4).sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val needsAttention = book?.dirty == true
-                        Surface(shape = RoundedCornerShape(50),
-                            color = if (needsAttention) WarningContainer else Tonal,
-                            modifier = Modifier.padding(top = 3.dp)) {
-                            Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        Surface(shape = CircleShape,
+                            color = if (needsAttention) WarningContainer
+                                    else LocalLedger.current.primaryContainer,
+                            modifier = Modifier.padding(top = 8.dp)) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Icon(when {
                                     state.busy -> Icons.Filled.Sync
                                     needsAttention -> Icons.Filled.WarningAmber
                                     book == null -> Icons.Filled.Cloud
-                                    else -> Icons.Filled.CloudDone
-                                }, null, Modifier.size(13.dp),
-                                    tint = if (needsAttention) Warning else Accent)
-                                Spacer(Modifier.width(4.dp))
+                                    else -> Icons.Filled.Check
+                                }, null, Modifier.size(14.dp),
+                                    tint = if (needsAttention) Warning
+                                           else LocalLedger.current.onPrimaryContainer)
+                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     when {
                                         state.busy -> "Working…"
@@ -510,42 +740,44 @@ fun App(state: AppState) {
                                         else -> "Saved in ${state.store?.label ?: ""}" +
                                             if (state.lastBackup.isNotBlank()) " · backup ${state.lastBackup}" else ""
                                     },
-                                    fontSize = 11.sp,
-                                    color = if (needsAttention) Warning else Muted,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    color = if (needsAttention) Warning
+                                            else LocalLedger.current.onPrimaryContainer,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg),
-                actions = {
                     if (book != null) {
-                        // Manual save (labelled, highlighted when there are unsaved
-                        // changes) and refresh/reload — not a rollback button.
-                        TextButton(onClick = { state.save("manual") },
-                            enabled = !state.busy) {
-                            Icon(Icons.Filled.Save, "Save now (backs up first)",
-                                tint = if (book.dirty) Warning else Accent,
-                                modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Save", color = if (book.dirty) Warning else Accent)
+                        Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                            border = BorderStroke(1.dp, DividerColor)) {
+                            TextButton(onClick = { state.save("manual") },
+                                enabled = !state.busy, shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                                Icon(Icons.Filled.Check, "Save now (backs up first)",
+                                    tint = if (book.dirty) Warning else Accent,
+                                    modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (book.dirty) "Save" else "Saved",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (book.dirty) Warning else Accent)
+                            }
                         }
-                        // Always enabled: a tap while busy gets a status
-                        // explanation instead of silently doing nothing.
-                        IconButton(onClick = {
-                            if (book.dirty && !state.busy) confirmReload = true
-                            else state.refresh()
-                        }) { Icon(Icons.Filled.Refresh, "Refresh — reload book from cloud") }
+                        Spacer(Modifier.width(8.dp))
                     }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, "Settings")
+                    Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                        border = BorderStroke(1.dp, DividerColor)) {
+                        IconButton(onClick = { showSettings = true }, Modifier.size(44.dp)) {
+                            Icon(Icons.Filled.Settings, "Settings")
+                        }
                     }
                 }
-            )
+            }
         },
         bottomBar = {
-            if (book != null) NavigationBar(containerColor = Card) {
+            if (book != null) Column {
+                HorizontalDivider(color = DividerColor)
+                NavigationBar(containerColor = Card, tonalElevation = 0.dp,
+                    modifier = Modifier.height(82.dp)) {
                 listOf("Accounts" to Icons.Filled.AccountBalanceWallet,
                     "Transactions" to Icons.Filled.List,
                     "Reports" to Icons.Filled.BarChart,
@@ -555,10 +787,11 @@ fun App(state: AppState) {
                         icon = { Icon(icon, label) }, label = { Text(label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = LocalLedger.current.onPrimaryContainer,
-                            selectedTextColor = Accent,
+                            selectedTextColor = LocalLedger.current.ink,
                             indicatorColor = LocalLedger.current.primaryContainer,
                             unselectedIconColor = Muted,
                             unselectedTextColor = Muted))
+                }
                 }
             }
         },
@@ -567,19 +800,27 @@ fun App(state: AppState) {
                 ExtendedFloatingActionButton(
                     onClick = { showNewTxn = true; newTxnFor = selectedAccount ?: "" },
                     containerColor = Accent, contentColor = OnAccent,
+                    shape = CircleShape, modifier = Modifier.height(52.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(8.dp, 10.dp),
                     icon = { Icon(Icons.Filled.Add, null) },
-                    text = { Text("Transaction", fontWeight = FontWeight.SemiBold) })
+                    text = { Text("Transaction", fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold) })
             }
         }
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
-            if (state.status.isNotBlank()) {
-                Surface(shape = RoundedCornerShape(14.dp),
+            // Routine status ("Opened … · N accounts") lives in the sync
+            // pill; a permanent banner under the header is not in the
+            // mockup and was a major visual divergence. Banner only for
+            // attention states and on the connect screen.
+            if (state.status.isNotBlank() &&
+                (state.saveFailed || state.conflict || book == null)) {
+                Surface(shape = RoundedCornerShape(20.dp),
                     color = if (state.saveFailed || state.conflict) WarningContainer else Tonal,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text(state.status, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                    Text(state.status, Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                        fontSize = 13.5.sp, lineHeight = 19.sp,
                         color = if (state.saveFailed || state.conflict) Warning
                                 else LocalLedger.current.ink)
                 }
@@ -618,22 +859,45 @@ fun App(state: AppState) {
     }
     editTxn?.let { t -> if (book != null) TxnEditor(state, t, null) { editTxn = null } }
     if (state.conflict) {
-        AlertDialog(onDismissRequest = { state.conflict = false },
-            icon = { Icon(Icons.Filled.WarningAmber, null, tint = Warning) },
-            title = { Text("Book changed in the cloud") },
-            text = { Text("Someone (or GnuCash on your PC) saved a newer version since you opened it.\n\nReload to get the newest version (your unsaved edits here are lost), or force-save yours — a backup of the cloud version is made first either way.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.conflict = false
-                    val s = state.store; val f = state.file
-                    if (s != null && f != null) state.openBook(s, f, refreshing = true)
-                }) { Text("Reload newest") }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.conflict = false; state.save("force", force = true) }) {
-                    Text("Force-save mine", color = Danger)
+        Dialog(onDismissRequest = { state.conflict = false }) {
+            Surface(shape = RoundedCornerShape(28.dp), color = Card,
+                border = BorderStroke(1.dp, DividerColor)) {
+                Column(Modifier.padding(24.dp)) {
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(WarningContainer),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.WarningAmber, null, tint = Warning,
+                            modifier = Modifier.size(26.dp))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("This book changed elsewhere", fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("The cloud copy is newer than the one open here. Reload it to avoid " +
+                        "overwriting those changes, or force-save only if you are sure this " +
+                        "phone has the copy you want to keep.",
+                        color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
+                    state.file?.name?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    PrimaryPill("Reload cloud copy", Modifier.fillMaxWidth()) {
+                        state.conflict = false
+                        val st = state.store; val f = state.file
+                        if (st != null && f != null) state.openBook(st, f, refreshing = true)
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    SecondaryPill("Keep editing for now", Modifier.fillMaxWidth()) {
+                        state.conflict = false
+                    }
+                    TextButton(onClick = { state.conflict = false; state.save("force", force = true) },
+                        Modifier.fillMaxWidth()) {
+                        Text("Force-save this copy", color = Danger,
+                            fontWeight = FontWeight.ExtraBold)
+                    }
                 }
-            })
+            }
+        }
     }
     if (confirmReload) {
         AlertDialog(onDismissRequest = { confirmReload = false },
@@ -652,13 +916,10 @@ fun App(state: AppState) {
 
 @Composable
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Card)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Spacer(Modifier.height(8.dp))
-            content()
-        }
+    LedgerCard {
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Spacer(Modifier.height(10.dp))
+        content()
     }
 }
 
@@ -672,73 +933,92 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onAbout: () -> Unit,
     var hideZero by remember { mutableStateOf(state.prefs.get("hideZero") != "0") }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
-                Text("Settings", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            }
+            ScreenHeader("Settings",
+                state.file?.name?.removeSuffix(".gnucash") ?: "No book open", onBack)
         }
+        item { SectionLabel("Book & cloud") }
         item {
-            SectionCard("Appearance") {
-                val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    modes.forEachIndexed { i, (mode, label) ->
-                        SegmentedButton(
-                            selected = state.themeMode == mode,
-                            onClick = { state.updateThemeMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(i, modes.size)
-                        ) { Text(label) }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("System follows your phone's light/dark setting.",
-                    color = Muted, fontSize = 12.sp)
-            }
-        }
-        item {
-            SectionCard("Book & cloud") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.MenuBook, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
+            ListCard {
+                Row(Modifier.fillMaxWidth().clickable { onOpenBook() }
+                        .padding(horizontal = 15.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    AvatarChip(Icons.Filled.MenuBook)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(state.file?.name ?: "No book open", fontWeight = FontWeight.SemiBold,
+                        Text("Current book", fontWeight = FontWeight.Bold)
+                        Text(listOf(state.file?.name ?: "No book open",
+                                state.store?.label ?: "")
+                                .filter { it.isNotBlank() }.joinToString(" · "),
+                            color = Muted, fontSize = 12.5.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(state.store?.label ?: "Open a book from the Book tab",
-                            color = Muted, fontSize = 12.sp)
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onOpenBook, Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Tonal,
-                        contentColor = LocalLedger.current.ink)) {
-                    Icon(Icons.Filled.FolderOpen, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Switch / open book", Modifier.weight(1f))
                     Icon(Icons.Filled.ChevronRight, null, tint = Muted)
                 }
-                TextButton(onClick = onOpenBook) {
-                    Text("Cloud setup / change credentials (in the Book tab)")
+                HorizontalDivider(color = DividerColor,
+                    modifier = Modifier.padding(start = 69.dp))
+                Row(Modifier.fillMaxWidth().clickable { onOpenBook() }
+                        .padding(horizontal = 15.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    AvatarChip(Icons.Filled.Cloud, AvatarKind.BLUE)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Cloud connections", fontWeight = FontWeight.Bold)
+                        Text("Providers and credentials (in the Book tab)",
+                            color = Muted, fontSize = 12.5.sp)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = Muted)
                 }
             }
         }
+        item { SectionLabel("Backups & autosave") }
         item { BackupSettings(state) }
+        item { SectionLabel("Appearance") }
         item {
-            SectionCard("Accounts display") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            LedgerCard {
+                Text("Theme", fontWeight = FontWeight.Bold)
+                Text("Follow your phone by default", color = Muted, fontSize = 12.5.sp,
+                    modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(10.dp))
+                // Mockup segmented control: variant pill track, white selected.
+                val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+                Surface(shape = CircleShape, color = Tonal,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(4.dp)) {
+                        modes.forEach { (mode, label) ->
+                            val selected = state.themeMode == mode
+                            Surface(shape = CircleShape, onClick = { state.updateThemeMode(mode) },
+                                color = if (selected) Card else Color.Transparent,
+                                shadowElevation = if (selected) 2.dp else 0.dp,
+                                modifier = Modifier.weight(1f)) {
+                                Text(label, Modifier.padding(vertical = 9.dp),
+                                    textAlign = TextAlign.Center, fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) LocalLedger.current.ink else Muted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionLabel("Accounts display") }
+        item {
+            ListCard {
+                Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Hide zero-balance accounts")
-                        Text("Same as the Hide zero chip on Accounts.",
-                            color = Muted, fontSize = 12.sp)
+                        Text("Hide zero balances", fontWeight = FontWeight.Bold)
+                        Text("Default for the account list", color = Muted, fontSize = 12.5.sp)
                     }
                     Switch(hideZero, { hideZero = it
                         state.prefs.put("hideZero", if (it) "1" else "0"); state.touch() })
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(color = DividerColor,
+                    modifier = Modifier.padding(start = 15.dp))
+                Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Show hidden accounts")
-                        Text("Same as the Show hidden chip on Accounts.",
-                            color = Muted, fontSize = 12.sp)
+                        Text("Show hidden accounts", fontWeight = FontWeight.Bold)
+                        Text("Default for the account list", color = Muted, fontSize = 12.5.sp)
                     }
                     Switch(state.accountsShowHidden, {
                         state.accountsShowHidden = it
@@ -747,22 +1027,24 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onAbout: () -> Unit,
                 }
             }
         }
+        item { SectionLabel("About") }
         item {
-            SectionCard("About") {
+            ListCard {
                 Row(Modifier.fillMaxWidth().clickable { onAbout() }
-                    .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Info, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
+                        .padding(horizontal = 15.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    AvatarChip(Icons.Filled.Info)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("About GnuCash Companion", fontWeight = FontWeight.SemiBold)
-                        Text("Version ${appVersionName()} · safety, privacy and links",
-                            color = Muted, fontSize = 12.sp)
+                        Text("About GnuCash Companion", fontWeight = FontWeight.Bold)
+                        Text("Version ${appVersionName()} · privacy, safety and links",
+                            color = Muted, fontSize = 12.5.sp)
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = Muted)
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+        item { Spacer(Modifier.height(28.dp)) }
     }
 }
 
@@ -781,71 +1063,91 @@ fun appVersionName(): String {
 fun AboutScreen(state: AppState, onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     LazyColumn(Modifier.fillMaxSize()) {
+        item { ScreenHeader("About", null, onBack) }
         item {
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
-                Text("About", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            }
-        }
-        item {
-            SectionCard("GnuCash Companion") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(56.dp).clip(CircleShape)
-                        .background(LocalLedger.current.primaryContainer),
-                        contentAlignment = Alignment.Center) {
-                        Text("$", fontSize = 28.sp, fontWeight = FontWeight.Bold,
-                            color = LocalLedger.current.onPrimaryContainer)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text("Your GnuCash book, in your pocket",
-                            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("Version ${appVersionName()}", color = Muted, fontSize = 13.sp)
-                    }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(92.dp).clip(RoundedCornerShape(28.dp))
+                        .background(Color(0xFF0B1512)),
+                    contentAlignment = Alignment.Center) {
+                    Text("$", fontSize = 52.sp, fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF2DD4A7))
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("Unofficial companion — not affiliated with the GnuCash project. " +
-                    "It views and edits the same .gnucash book you keep in the cloud.",
-                    color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(16.dp))
+                Text("GnuCash Companion", fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp, textAlign = TextAlign.Center)
+                Text("Version ${appVersionName()}\nYour GnuCash book, in your pocket.",
+                    color = Muted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 5.dp))
             }
         }
         item {
-            SectionCard("Safety & privacy") {
-                listOf(
-                    "A timestamped backup is uploaded before every save, so a bad edit can be rolled back.",
-                    "Receipt OCR runs on this phone — receipt photos are not uploaded.",
-                    "Cloud connector tokens are kept in the app's private storage.",
-                    "Keep desktop GnuCash closed while editing here, so the two don't overwrite each other."
-                ).forEach { line ->
-                    Row(Modifier.padding(vertical = 4.dp)) {
-                        Icon(Icons.Filled.CheckCircle, null, tint = Accent,
-                            modifier = Modifier.size(18.dp).padding(top = 1.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(line, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    }
+            Surface(shape = RoundedCornerShape(20.dp), color = WarningContainer,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text("Unofficial companion", fontWeight = FontWeight.ExtraBold,
+                        color = Warning, fontSize = 13.5.sp)
+                    Text("Not affiliated with the GnuCash project. It views and edits " +
+                        "the same .gnucash book you keep in the cloud.",
+                        color = Warning, fontSize = 13.5.sp, lineHeight = 19.sp)
                 }
             }
         }
         item {
-            SectionCard("Links") {
-                listOf(
-                    "Source code on GitHub" to
-                        "https://github.com/centavodev/gnucash-companion-android",
-                    "Releases & changelog" to
-                        "https://github.com/centavodev/gnucash-companion-android/releases",
-                    "GnuCash website" to "https://gnucash.org",
-                    "MIT licence" to
-                        "https://github.com/centavodev/gnucash-companion-android/blob/main/LICENSE"
-                ).forEach { (label, url) ->
+            val rows = listOf(
+                Triple(Icons.Filled.Check, AvatarKind.MINT,
+                    "Backup before every save" to "So a bad save can be rolled back"),
+                Triple(Icons.Filled.PhotoCamera, AvatarKind.BLUE,
+                    "Receipt OCR stays on-device" to "Receipt photos are not uploaded for OCR"),
+                Triple(Icons.Filled.Lock, AvatarKind.GOLD,
+                    "Tokens stay private" to "Connector credentials use private app storage"),
+                Triple(Icons.Filled.Home, AvatarKind.CORAL,
+                    "Close desktop GnuCash" to "Avoid editing the same book in two places")
+            )
+            ListCard {
+                rows.forEachIndexed { i, (icon, kind, texts) ->
+                    if (i > 0) HorizontalDivider(color = DividerColor,
+                        modifier = Modifier.padding(start = 69.dp))
+                    Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        AvatarChip(icon, kind)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(texts.first, fontWeight = FontWeight.Bold)
+                            Text(texts.second, color = Muted, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionLabel("Links") }
+        item {
+            val links = listOf(
+                "GitHub repository" to
+                    "https://github.com/centavodev/gnucash-companion-android",
+                "Releases & changelog" to
+                    "https://github.com/centavodev/gnucash-companion-android/releases",
+                "GnuCash website" to "https://gnucash.org",
+                "MIT licence" to
+                    "https://github.com/centavodev/gnucash-companion-android/blob/main/LICENSE"
+            )
+            ListCard {
+                links.forEachIndexed { i, (label, url) ->
+                    if (i > 0) HorizontalDivider(color = DividerColor,
+                        modifier = Modifier.padding(start = 15.dp))
                     Row(Modifier.fillMaxWidth().clickable { uriHandler.openUri(url) }
-                        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, Modifier.weight(1f), fontSize = 14.sp)
-                        Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+                            .padding(horizontal = 15.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                            color = Accent2)
+                        Icon(Icons.Filled.OpenInNew, null, tint = Muted,
+                            modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+        item { Spacer(Modifier.height(28.dp)) }
     }
 }
 
@@ -855,6 +1157,7 @@ fun ConnectScreen(state: AppState) {
     var files by remember { mutableStateOf<List<CloudFile>>(emptyList()) }
     var filesStore by remember { mutableStateOf<CloudStore?>(null) }
     var showSetup by remember { mutableStateOf<String?>(null) }
+    var confirmRefresh by remember { mutableStateOf(false) }
     @Suppress("UNUSED_EXPRESSION") state.version
 
     fun listBooks(store: CloudStore) {
@@ -943,64 +1246,79 @@ fun ConnectScreen(state: AppState) {
             if (state.book == null) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(64.dp).clip(CircleShape)
-                        .background(LocalLedger.current.primaryContainer),
+                    Box(Modifier.size(92.dp).clip(RoundedCornerShape(28.dp))
+                            .background(Color(0xFF0B1512)),
                         contentAlignment = Alignment.Center) {
-                        Text("$", fontSize = 32.sp, fontWeight = FontWeight.Bold,
-                            color = LocalLedger.current.onPrimaryContainer)
+                        Text("$", fontSize = 52.sp, fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF2DD4A7))
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text("Your GnuCash book, in your pocket",
-                        fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        fontWeight = FontWeight.Bold, fontSize = 24.sp,
+                        letterSpacing = (-0.5).sp, textAlign = TextAlign.Center)
                     Text("Accounts, transactions, receipt photos and reports — " +
                         "editing the same book you keep in the cloud.",
-                        color = Muted, fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 4.dp))
+                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp))
                 }
             } else {
-                SectionCard("Current book") {
+                LedgerCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.MenuBook, null, tint = Accent)
-                        Spacer(Modifier.width(10.dp))
+                        AvatarChip(Icons.Filled.MenuBook, size = 54)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(state.file?.name ?: "", fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(state.file?.name ?: "", fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listOf(state.store?.label ?: "",
                                 if (state.lastBackup.isNotBlank())
-                                    "last backup ${state.lastBackup}" else "")
+                                    "backed up ${state.lastBackup}" else "")
                                 .filter { it.isNotBlank() }.joinToString(" · "),
-                                color = Muted, fontSize = 12.sp)
+                                color = Muted, fontSize = 12.5.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        TextButton(onClick = { state.refresh() }) { Text("Refresh") }
+                        StatusChip("Open")
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row {
+                        PrimaryPill("Switch book", Modifier.weight(1f)) {
+                            val saved = state.prefs.get("safFileUri")
+                            if (saved.isNotBlank()) listBooks(SafFileStore(ctx, Uri.parse(saved),
+                                state.prefs.get("safFileName").ifBlank { "book.gnucash" }))
+                            else bookFileLauncher.launch(Unit)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        SecondaryPill("↻ Refresh") {
+                            if (state.book?.dirty == true) confirmRefresh = true
+                            else state.refresh()
+                        }
                     }
                 }
             }
         }
+        item { SectionLabel("Open another book") }
         item {
-            SectionCard("Open your book from the cloud") {
-                Text("Your book lives in the cloud. Every save first uploads a timestamped backup, " +
-                    "then overwrites — so a bad edit can always be rolled back. " +
-                    "Keep desktop GnuCash closed while editing here.",
-                    color = Muted, fontSize = 13.sp)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = {
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                PrimaryPill("Open from Drive — no setup", Modifier.fillMaxWidth()) {
                     val saved = state.prefs.get("safFileUri")
                     if (saved.isNotBlank()) listBooks(SafFileStore(ctx, Uri.parse(saved),
                         state.prefs.get("safFileName").ifBlank { "book.gnucash" }))
                     else bookFileLauncher.launch(Unit)
-                }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)) {
-                    Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(10.dp))
-                    Text("Open book from Drive — no setup", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(10.dp))
+                SecondaryPill("Choose a folder", Modifier.fillMaxWidth()) {
+                    folderLauncher.launch(null)
                 }
                 Text("Pick your .gnucash book in the Drive picker (search its name). The Drive app " +
                     "handles login and sync; timestamped backups are kept on the phone before every save.",
-                    color = Muted, fontSize = 12.sp)
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 10.dp))
                 if (state.prefs.get("safFileName").isNotBlank())
                     Text("Current book file: " + state.prefs.get("safFileName"),
                         color = Muted, fontSize = 12.sp)
-                TextButton(onClick = { bookFileLauncher.launch(Unit) }) { Text("Pick a different book file") }
+                TextButton(onClick = { bookFileLauncher.launch(Unit) }) {
+                    Text("Pick a different book file", fontWeight = FontWeight.Bold)
+                }
                 pendingPick?.let { (uri, name) ->
                     AlertDialog(onDismissRequest = { pendingPick = null },
                         title = { Text("That looks like a backup") },
@@ -1009,17 +1327,23 @@ fun ConnectScreen(state: AppState) {
                         confirmButton = { TextButton(onClick = { pendingPick = null; acceptPick(uri, name) }) { Text("Open anyway") } },
                         dismissButton = { TextButton(onClick = { pendingPick = null; bookFileLauncher.launch(Unit) }) { Text("Pick another") } })
                 }
-                TextButton(onClick = { folderLauncher.launch(null) }) {
-                    Text("Or pick a folder (Nextcloud / local / OneDrive)") }
-                Spacer(Modifier.height(6.dp))
-                Text("Or connect directly via API:", color = Muted, fontSize = 12.sp)
-                CloudButton("Google Drive", Icons.Filled.Cloud, state.prefs.get("driveToken").isNotBlank()) {
+            }
+        }
+        item { SectionLabel("Direct connections") }
+        item {
+            ListCard {
+                CloudButton("Google Drive", Icons.Filled.Cloud,
+                    state.prefs.get("driveToken").isNotBlank(), AvatarKind.BLUE,
+                    if (state.prefs.get("driveToken").isNotBlank()) "Connected account"
+                    else "Not connected") {
                     val t = state.prefs.get("driveToken")
                     if (t.isNotBlank()) listBooks(DriveStore(t)) else connectDrive()
                 }
-                if (state.prefs.get("driveToken").isNotBlank())
-                    TextButton(onClick = { connectDrive() }) { Text("Reconnect Drive (refresh sign-in)") }
-                CloudButton("Dropbox", Icons.Filled.Folder, state.prefs.get("dropboxToken").isNotBlank()) {
+                HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 69.dp))
+                CloudButton("Dropbox", Icons.Filled.Folder,
+                    state.prefs.get("dropboxToken").isNotBlank(), AvatarKind.MINT,
+                    if (state.prefs.get("dropboxToken").isNotBlank()) "Connected account"
+                    else "Not connected") {
                     val t = state.prefs.get("dropboxToken")
                     val refresh = state.prefs.get("dropboxRefresh")
                     when {
@@ -1036,7 +1360,11 @@ fun ConnectScreen(state: AppState) {
                         else -> showSetup = "Dropbox"
                     }
                 }
-                CloudButton("OneDrive", Icons.Filled.CloudQueue, state.prefs.get("onedriveToken").isNotBlank()) {
+                HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 69.dp))
+                CloudButton("OneDrive", Icons.Filled.CloudQueue,
+                    state.prefs.get("onedriveToken").isNotBlank(), AvatarKind.GOLD,
+                    if (state.prefs.get("onedriveToken").isNotBlank()) "Connected account"
+                    else "Not connected") {
                     val t = state.prefs.get("onedriveToken")
                     val refresh = state.prefs.get("onedriveRefresh")
                     when {
@@ -1056,39 +1384,64 @@ fun ConnectScreen(state: AppState) {
                         else -> showSetup = "OneDrive"
                     }
                 }
-                CloudButton("WebDAV (Nextcloud etc.)", Icons.Filled.Storage,
-                    state.prefs.get("webdavUrl").isNotBlank()) {
+                HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 69.dp))
+                CloudButton("WebDAV", Icons.Filled.Storage,
+                    state.prefs.get("webdavUrl").isNotBlank(), AvatarKind.CORAL,
+                    "Server connection") {
                     val url = state.prefs.get("webdavUrl")
                     if (url.isNotBlank()) listBooks(WebDavStore(url, state.prefs.get("webdavUser"), state.prefs.get("webdavPass")))
                     else showSetup = "WebDAV"
                 }
-                TextButton(onClick = { showSetup = "setup" }) { Text("Cloud setup / change credentials") }
+            }
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                if (state.prefs.get("driveToken").isNotBlank())
+                    TextButton(onClick = { connectDrive() }) {
+                        Text("Reconnect Drive (refresh sign-in)", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { showSetup = "setup" }) {
+                    Text("Cloud setup / change credentials", fontWeight = FontWeight.Bold) }
+            }
+        }
+        item {
+            Surface(shape = RoundedCornerShape(20.dp), color = WarningContainer,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text("Before you edit", fontWeight = FontWeight.ExtraBold,
+                        color = Warning, fontSize = 13.5.sp)
+                    Text("A backup is made before every save. Keep desktop GnuCash " +
+                        "closed while editing on your phone.",
+                        color = Warning, fontSize = 13.5.sp, lineHeight = 19.sp)
+                }
             }
         }
         if (files.isNotEmpty()) {
-            item { Text("Books in ${filesStore?.label}", Modifier.padding(16.dp, 8.dp),
-                fontWeight = FontWeight.Bold) }
-            items(files) { f ->
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clickable { filesStore?.let { state.openBook(it, f) } },
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Card)) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.MenuBook, null, tint = Accent)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(f.name, fontWeight = FontWeight.SemiBold)
-                            Text(listOf(f.path, f.modified.take(10),
-                                if (f.size > 0) "${f.size / 1024} KB" else "")
-                                .filter { it.isNotBlank() }.joinToString(" · "),
-                                color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            item { SectionLabel("Books in ${filesStore?.label}") }
+            item {
+                ListCard {
+                    files.forEachIndexed { idx, f ->
+                        if (idx > 0) HorizontalDivider(color = DividerColor,
+                            modifier = Modifier.padding(start = 69.dp))
+                        Row(Modifier.fillMaxWidth()
+                                .clickable { filesStore?.let { state.openBook(it, f) } }
+                                .padding(horizontal = 15.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            AvatarChip(Icons.Filled.MenuBook)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, fontWeight = FontWeight.Bold)
+                                Text(listOf(f.path, f.modified.take(10),
+                                    if (f.size > 0) "${f.size / 1024} KB" else "")
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = Muted, fontSize = 12.5.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.Filled.ChevronRight, null, tint = Muted)
                         }
-                        Icon(Icons.Filled.ChevronRight, null, tint = Muted)
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+        item { Spacer(Modifier.height(28.dp)) }
     }
 
     showSetup?.let { which ->
@@ -1111,18 +1464,36 @@ fun ConnectScreen(state: AppState) {
                 listBooks(WebDavStore(url, user, pass))
             })
     }
+    if (confirmRefresh) {
+        AlertDialog(onDismissRequest = { confirmRefresh = false },
+            title = { Text("Refresh from cloud?") },
+            text = { Text("You have unsaved changes. Refreshing reloads the book from the cloud and discards them. Save first if you want to keep them.") },
+            confirmButton = {
+                Button(onClick = { confirmRefresh = false; state.refresh() }) {
+                    Text("Discard & refresh")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRefresh = false }) { Text("Keep editing") }
+            })
+    }
 }
 
 @Composable
 fun CloudButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
-                connected: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Tonal,
-            contentColor = LocalLedger.current.ink)) {
-        Icon(icon, null, tint = Accent); Spacer(Modifier.width(10.dp))
-        Text(label, Modifier.weight(1f))
-        Text(if (connected) "Connected" else "Set up", color = if (connected) Accent else Muted, fontSize = 12.sp)
+                connected: Boolean, kind: AvatarKind = AvatarKind.MINT,
+                subtitle: String = "", onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }
+            .padding(horizontal = 15.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        AvatarChip(icon, kind)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.Bold)
+            if (subtitle.isNotBlank())
+                Text(subtitle, color = Muted, fontSize = 12.5.sp)
+        }
+        StatusChip(if (connected) "Connected" else "Set up", setup = !connected)
     }
 }
 
@@ -1130,31 +1501,51 @@ fun CloudButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVe
 fun BackupSettings(state: AppState) {
     var keep by remember { mutableStateOf(state.prefs.getInt("backupKeep", 50).toString()) }
     var autosave by remember { mutableStateOf(state.prefs.getBool("autosave", true)) }
-    SectionCard("Backups & autosave") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var editingKeep by remember { mutableStateOf(false) }
+    ListCard {
+        Row(Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            AvatarChip(Icons.Filled.Sync)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Autosave after every edit")
-                Text("Saves ~4 seconds after you change something. A backup is uploaded before every save.",
-                    color = Muted, fontSize = 12.sp)
+                Text("Autosave", fontWeight = FontWeight.Bold)
+                Text("Save a few seconds after changes", color = Muted, fontSize = 12.5.sp)
             }
             Switch(checked = autosave, onCheckedChange = {
                 autosave = it; state.prefs.putBool("autosave", it)
                 if (it && state.book?.dirty == true) state.edited()
             })
         }
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(keep, { keep = it.filter { c -> c.isDigit() }
-            keep.toIntOrNull()?.let { v -> state.prefs.putInt("backupKeep", v.coerceIn(1, 500)) } },
-            label = { Text("Backups to keep in the cloud") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth())
-        Text("Backups are named BookName.backup-YYYYMMDD-HHMMSS.gnucash next to your book " +
-            "(Dropbox: a “GnuCash Backups” folder). Older ones beyond the limit are pruned. " +
-            "To roll back, open a backup file in GnuCash on your PC, or rename it over the book in the cloud.",
-            color = Muted, fontSize = 12.sp)
-        if (state.lastBackup.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text("Last backup: ${state.lastBackup}", color = Muted, fontSize = 12.sp)
+        HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 69.dp))
+        Row(Modifier.fillMaxWidth().clickable { editingKeep = !editingKeep }
+                .padding(horizontal = 15.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            AvatarChip(Icons.Filled.Inventory2, AvatarKind.GOLD)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Backups to keep", fontWeight = FontWeight.Bold)
+                Text(if (state.lastBackup.isNotBlank()) "Last backup ${state.lastBackup}"
+                     else "A backup is uploaded before every save",
+                    color = Muted, fontSize = 12.5.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(keep, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+        }
+        if (editingKeep) {
+            Column(Modifier.padding(horizontal = 15.dp, vertical = 8.dp)) {
+                OutlinedTextField(keep, { keep = it.filter { c -> c.isDigit() }
+                    keep.toIntOrNull()?.let { v -> state.prefs.putInt("backupKeep", v.coerceIn(1, 500)) } },
+                    label = { Text("Backups to keep in the cloud") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth())
+                Text("Backups are named BookName.backup-YYYYMMDD-HHMMSS.gnucash next to your book " +
+                    "(Dropbox: a “GnuCash Backups” folder). Older ones beyond the limit are pruned. " +
+                    "To roll back, open a backup file in GnuCash on your PC, or rename it over the book in the cloud.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
         }
     }
 }
@@ -1268,52 +1659,58 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                 .fold(BigDecimal.ZERO) { acc, a -> acc + (balances[a.id] ?: BigDecimal.ZERO) }
         }.filter { it.second.signum() != 0 }
         if (cashTotals.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = LocalLedger.current.primaryContainer,
-                    contentColor = LocalLedger.current.onPrimaryContainer)) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("Cash", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    cashTotals.forEach { (cur, total) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(cur, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            MoneyText(money(total, cur), fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold)
-                        }
+            // Mockup: white card, tracked label, 36sp hero total.
+            LedgerCard {
+                Text("CASH AVAILABLE", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.1.sp, color = Muted)
+                val (firstCur, firstTotal) = cashTotals.first()
+                MoneyText(money(firstTotal, firstCur), fontSize = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 3.dp))
+                cashTotals.drop(1).forEach { (cur, total) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(cur, fontSize = 13.sp, color = Muted,
+                            modifier = Modifier.weight(1f))
+                        MoneyText(money(total, cur), fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold)
                     }
-                    val caption = listOf(state.file?.name ?: "",
-                        if (state.lastBackup.isNotBlank()) "last backup ${state.lastBackup}" else "")
-                        .filter { it.isNotBlank() }.joinToString(" · ")
-                    if (caption.isNotBlank())
-                        Text(caption, fontSize = 11.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                }
+                val caption = listOf(state.file?.name ?: "",
+                    if (state.lastBackup.isNotBlank()) "Last backup ${state.lastBackup}" else "")
+                    .filter { it.isNotBlank() }.joinToString("\n")
+                if (caption.isNotBlank())
+                    Text(caption, fontSize = 12.5.sp, lineHeight = 18.sp, color = Muted,
+                        modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchPill(query, "Search accounts", Modifier.weight(1f)) {
+                query = it; state.accountsQuery = it
+            }
+            Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, DividerColor),
+                modifier = Modifier.padding(end = 18.dp)) {
+                IconButton(onClick = { newAccount = true }, Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.CreateNewFolder, "New account", tint = Accent)
                 }
             }
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it; state.accountsQuery = it }, placeholder = { Text("Search accounts") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.weight(1f))
-            IconButton(onClick = { newAccount = true }) { Icon(Icons.Filled.CreateNewFolder, "New account", tint = Accent) }
-        }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
             .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = hideZero, onClick = {
+            MockChip("Hide zero", hideZero) {
                 hideZero = !hideZero
                 state.prefs.put("hideZero", if (hideZero) "1" else "0")
-            }, label = { Text("Hide zero") })
-            FilterChip(selected = showHidden, onClick = {
+            }
+            MockChip("Hidden", showHidden) {
                 showHidden = !showHidden; state.accountsShowHidden = showHidden
                 state.prefs.putBool("showHidden", showHidden)
-            }, label = { Text("Show hidden") })
+            }
             if (query.isBlank()) {
-                AssistChip(onClick = { expanded = book.accounts.keys.toSet(); state.accountsExpanded = expanded },
-                    label = { Text("Expand all") })
-                AssistChip(onClick = { expanded = emptySet(); state.accountsExpanded = expanded },
-                    label = { Text("Collapse all") })
+                MockChip("Expand all") {
+                    expanded = book.accounts.keys.toSet(); state.accountsExpanded = expanded }
+                MockChip("Collapse all") {
+                    expanded = emptySet(); state.accountsExpanded = expanded }
             }
         }
         LazyColumn(Modifier.fillMaxSize(), state = state.accountsListState) {
@@ -1322,59 +1719,74 @@ fun AccountsScreen(state: AppState, onOpen: (String) -> Unit) {
                      else "No accounts to show — try turning off Hide zero.",
                     Modifier.padding(24.dp), color = Muted, fontSize = 14.sp)
             }
-            items(rows, key = { it.first.id }) { (a, depth) ->
+            // Mockup: one white 24dp list card, rows 11/15dp, hairlines.
+            // Segmented per lazy item so large books keep lazy recycling.
+            itemsIndexed(rows, key = { _, it -> it.first.id }) { rowIndex, (a, depth) ->
+                val segShape = RoundedCornerShape(
+                    topStart = if (rowIndex == 0) 24.dp else 0.dp,
+                    topEnd = if (rowIndex == 0) 24.dp else 0.dp,
+                    bottomStart = if (rowIndex == rows.lastIndex) 24.dp else 0.dp,
+                    bottomEnd = if (rowIndex == rows.lastIndex) 24.dp else 0.dp)
+                Column(Modifier.fillMaxWidth()
+                    .padding(horizontal = 18.dp,
+                        vertical = if (rowIndex == 0 || rowIndex == rows.lastIndex) 0.dp else 0.dp)
+                    .clip(segShape).background(Card)
+                    .border(1.dp, DividerColor, segShape)) {
                 val bal = if (book.childrenOf(a.id).isNotEmpty()) subtreeBalance(a)
                           else balances[a.id] ?: BigDecimal.ZERO
                 val isCategory = a.type in setOf("INCOME", "EXPENSE")
                 val display = if (a.type == "INCOME" || a.type == "LIABILITY" || a.type == "CREDIT" || a.type == "EQUITY")
                     bal.negate() else bal
+                if (rowIndex > 0) HorizontalDivider(color = DividerColor,
+                    modifier = Modifier.padding(start = (69 + depth * 20).dp))
                 Row(Modifier.fillMaxWidth().combinedClickable(
                         onClick = { onOpen(a.id) },
                         onLongClick = { menuAccount = a })
-                    .padding(start = (16 + depth * 18).dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+                    .padding(start = (15 + depth * 20).dp, end = 15.dp, top = 11.dp, bottom = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (query.isBlank() && book.childrenOf(a.id).isNotEmpty()) {
                         IconButton(onClick = {
                             expanded = if (a.id in expandedSet) expandedSet - a.id else expandedSet + a.id; state.accountsExpanded = expanded
-                        }, Modifier.size(36.dp)) {
+                        }, Modifier.size(28.dp)) {
                             Icon(if (a.id in expandedSet) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
                                 if (a.id in expandedSet) "Collapse" else "Expand", tint = Muted)
                         }
-                    } else Spacer(Modifier.width(36.dp))
-                    Box(Modifier.size(38.dp).clip(CircleShape)
-                        .background(if (a.placeholder) Tonal else Accent.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(when (a.type) {
-                            "BANK" -> Icons.Filled.AccountBalance
-                            "CASH" -> Icons.Filled.Payments
-                            "CREDIT", "LIABILITY" -> Icons.Filled.CreditCard
-                            "INCOME" -> Icons.Filled.TrendingUp
-                            "EXPENSE" -> Icons.Filled.TrendingDown
-                            "STOCK", "MUTUAL" -> Icons.Filled.ShowChart
-                            else -> Icons.Filled.Folder
-                        }, null, tint = if (a.placeholder) Muted else Accent,
-                            modifier = Modifier.size(19.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
+                    } else if (depth == 0) Spacer(Modifier.width(28.dp))
+                    AvatarChip(when (a.type) {
+                        "BANK" -> Icons.Filled.AccountBalance
+                        "CASH" -> Icons.Filled.Payments
+                        "CREDIT", "LIABILITY" -> Icons.Filled.CreditCard
+                        "INCOME" -> Icons.Filled.TrendingUp
+                        "EXPENSE" -> Icons.Filled.TrendingDown
+                        "STOCK", "MUTUAL" -> Icons.Filled.ShowChart
+                        else -> Icons.Filled.Folder
+                    }, when (a.type) {
+                        "BANK" -> AvatarKind.BLUE
+                        "EXPENSE", "CREDIT", "LIABILITY" -> AvatarKind.CORAL
+                        "STOCK", "MUTUAL" -> AvatarKind.GOLD
+                        else -> AvatarKind.MINT
+                    })
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (query.isNotBlank()) book.fullName(a) else a.name,
-                            fontWeight = if (depth == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            fontWeight = FontWeight.Bold,
                             color = if (a.placeholder) Muted else Color.Unspecified,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${accountTypeLabel(a.type)} · ${currencySymbol(a.commodityId)}" +
-                            if (a.placeholder) " · Group" else "",
-                            fontSize = 11.sp, color = Muted)
+                        Text(if (a.placeholder) "Group"
+                             else "${accountTypeLabel(a.type)} · ${currencySymbol(a.commodityId)}",
+                            fontSize = 12.5.sp, color = Muted,
+                            modifier = Modifier.padding(top = 2.dp))
                     }
-                    MoneyText(money(display, a.commodityId),
+                    MoneyText(money(display, a.commodityId), modifier = Modifier.padding(start = 8.dp),
                         color = when {
                             isCategory -> Muted
                             display.signum() < 0 -> Danger
                             else -> Color.Unspecified
-                        }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
-                HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = (62 + depth * 18).dp))
+                }
             }
-            item { Spacer(Modifier.height(80.dp)) }
+            item { Spacer(Modifier.height(96.dp)) }
         }
     }
     if (newAccount) AccountEditor(state, null) { newAccount = false }
@@ -1414,29 +1826,37 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
     val ownBalance = remember(accountId, state.version) { book.balance(accountId, false) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text(book.fullName(account), fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${accountTypeLabel(account.type)} · ${currencySymbol(account.commodityId)} · ${entries.size} transactions",
-                    color = Muted, fontSize = 12.sp)
+        ScreenHeader(account.name,
+            listOf(book.fullName(account).substringBeforeLast(":", ""),
+                accountTypeLabel(account.type), currencySymbol(account.commodityId),
+                "${entries.size} entries").filter { it.isNotBlank() }.joinToString(" · "),
+            onBack) {
+            Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, DividerColor)) {
+                IconButton(onClick = { editAccount = true }, Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.Edit, "Edit account")
+                }
             }
-            IconButton(onClick = { editAccount = true }) { Icon(Icons.Filled.Edit, "Edit account") }
         }
-        SectionCard("Balance") {
+        LedgerCard {
+            Text("CURRENT BALANCE", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.1.sp, color = Muted)
             val shownBalance = if (account.type in setOf("INCOME", "LIABILITY", "CREDIT", "EQUITY"))
                 balance.negate() else balance
             MoneyText(money(shownBalance, account.commodityId),
-                fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                fontSize = 36.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 6.dp, bottom = 3.dp),
                 color = if (shownBalance.signum() < 0) Danger else Color.Unspecified)
-            if (balance.compareTo(ownBalance) != 0)
-                Text("Own transactions only: ${money(ownBalance, account.commodityId)} (total includes sub-accounts)",
-                    color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onAddTxn, shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)) {
-                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add transaction")
+            Text(if (balance.compareTo(ownBalance) != 0)
+                    "Includes sub-accounts · own transactions only: ${money(ownBalance, account.commodityId)}"
+                 else "Includes sub-accounts",
+                color = Muted, fontSize = 12.5.sp)
+            Spacer(Modifier.height(18.dp))
+            Row {
+                PrimaryPill("＋ Transaction", Modifier.weight(1f)) { onAddTxn() }
+                Spacer(Modifier.width(10.dp))
+                // Opens the entry sheet, whose first row is Camera/Gallery OCR.
+                SecondaryPill("▣ Receipt") { onAddTxn() }
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -1447,38 +1867,52 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
             entries.groupBy { java.time.YearMonth.from(it.first.date) }
                 .forEach { (month, monthEntries) ->
                     item(key = "month-$month") {
-                        Row(Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
-                                fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                                color = Muted, modifier = Modifier.weight(1f))
-                            MoneyText(signedMoney(
+                        MonthHeader(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                            "Net " + signedMoney(
                                 monthEntries.fold(BigDecimal.ZERO) { acc, e -> acc + e.second.quantity },
-                                account.commodityId),
-                                fontSize = 12.sp, color = Muted, fontWeight = FontWeight.SemiBold)
-                        }
+                                account.commodityId))
                     }
-                    items(monthEntries) { (t, s) ->
+                    itemsIndexed(monthEntries) { idx, (t, s) ->
                         val other = t.splits.firstOrNull { it.accountId != accountId }
                             ?.let { book.accounts[it.accountId]?.name } ?: "split"
-                        Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(t.description.ifBlank { "(no description)" }, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis)
-                                Text("${t.date} · $other" + if (t.splits.size > 2) " · ${t.splits.size} splits" else "",
-                                    color = Muted, fontSize = 12.sp)
+                        val segShape = RoundedCornerShape(
+                            topStart = if (idx == 0) 24.dp else 0.dp,
+                            topEnd = if (idx == 0) 24.dp else 0.dp,
+                            bottomStart = if (idx == monthEntries.lastIndex) 24.dp else 0.dp,
+                            bottomEnd = if (idx == monthEntries.lastIndex) 24.dp else 0.dp)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                            .clip(segShape).background(Card)
+                            .border(1.dp, DividerColor, segShape)) {
+                            if (idx > 0) HorizontalDivider(color = DividerColor,
+                                modifier = Modifier.padding(start = 69.dp))
+                            Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
+                                .padding(horizontal = 15.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                AvatarChip(
+                                    if (s.quantity.signum() >= 0) Icons.Filled.SouthWest
+                                    else Icons.Filled.NorthEast,
+                                    if (s.quantity.signum() >= 0) AvatarKind.MINT
+                                    else AvatarKind.CORAL)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.description.ifBlank { "(no description)" },
+                                        fontWeight = FontWeight.Bold, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    Text("${t.date.dayOfMonth} ${t.date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} · $other" +
+                                        if (t.splits.size > 2) " · ${t.splits.size} splits" else "",
+                                        color = Muted, fontSize = 12.5.sp,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                MoneyText(signedMoney(s.quantity, account.commodityId),
+                                    modifier = Modifier.padding(start = 8.dp),
+                                    color = when {
+                                        s.quantity.signum() < 0 -> Danger
+                                        s.quantity.signum() > 0 -> Accent
+                                        else -> Muted
+                                    }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             }
-                            MoneyText(signedMoney(s.quantity, account.commodityId),
-                                color = when {
-                                    s.quantity.signum() < 0 -> Danger
-                                    s.quantity.signum() > 0 -> Accent
-                                    else -> Muted
-                                }, fontWeight = FontWeight.SemiBold)
                         }
-                        HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 16.dp))
                     }
                 }
             item { Spacer(Modifier.height(80.dp)) }
@@ -1513,12 +1947,12 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
         }.sortedByDescending { it.date }.take(500)
     }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(query, { query = it; state.accountsQuery = it }, placeholder = { Text("Search description or account") },
-            leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-        Text("${list.size} shown (newest first)", Modifier.padding(horizontal = 16.dp),
-            color = Muted, fontSize = 12.sp)
+        SearchPill(query, "Search descriptions or accounts") {
+            query = it; state.accountsQuery = it
+        }
+        Text("Showing ${list.size} most recent entries",
+            Modifier.padding(horizontal = 22.dp, vertical = 2.dp),
+            color = Muted, fontSize = 12.5.sp)
         LazyColumn(Modifier.fillMaxSize()) {
             if (list.isEmpty()) item {
                 Text(if (query.isNotBlank()) "No transactions match “$query”."
@@ -1527,11 +1961,10 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
             }
             list.groupBy { java.time.YearMonth.from(it.date) }.forEach { (month, txns) ->
                 item(key = "month-$month") {
-                    Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Muted)
+                    MonthHeader(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                        "${txns.size} entries")
                 }
-                items(txns, key = { it.id }) { t ->
+                itemsIndexed(txns, key = { _, it -> it.id }) { idx, t ->
                     val fromName = t.splits.firstOrNull { it.value.signum() < 0 }
                         ?.let { book.accounts[it.accountId]?.name }
                     val toName = t.splits.firstOrNull { it.value.signum() > 0 }
@@ -1540,28 +1973,73 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit) {
                         "$fromName → $toName"
                     else t.splits.mapNotNull { book.accounts[it.accountId]?.name }
                         .distinct().joinToString(" ↔ ")
-                    Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(t.description.ifBlank { "(no description)" }, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false))
-                                if (!t.simple) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Surface(shape = RoundedCornerShape(50), color = Tonal) {
-                                        Text("split", fontSize = 10.sp, color = Muted,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                    val toType = t.splits.firstOrNull { it.value.signum() > 0 }
+                        ?.let { book.accounts[it.accountId]?.type }
+                    val fromType = t.splits.firstOrNull { it.value.signum() < 0 }
+                        ?.let { book.accounts[it.accountId]?.type }
+                    val signed = when {
+                        toType == "EXPENSE" -> t.amount.negate()
+                        fromType == "INCOME" -> t.amount
+                        else -> null
+                    }
+                    val segShape = RoundedCornerShape(
+                        topStart = if (idx == 0) 24.dp else 0.dp,
+                        topEnd = if (idx == 0) 24.dp else 0.dp,
+                        bottomStart = if (idx == txns.lastIndex) 24.dp else 0.dp,
+                        bottomEnd = if (idx == txns.lastIndex) 24.dp else 0.dp)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                        .clip(segShape).background(Card)
+                        .border(1.dp, DividerColor, segShape)) {
+                        if (idx > 0) HorizontalDivider(color = DividerColor,
+                            modifier = Modifier.padding(start = 69.dp))
+                        Row(Modifier.fillMaxWidth().clickable { onEditTxn(t) }
+                            .padding(horizontal = 15.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            AvatarChip(when {
+                                !t.simple -> Icons.Filled.CallSplit
+                                signed != null && signed.signum() > 0 -> Icons.Filled.SouthWest
+                                signed != null -> Icons.Filled.ShoppingCart
+                                else -> Icons.Filled.SwapHoriz
+                            }, when {
+                                !t.simple -> AvatarKind.GOLD
+                                signed != null && signed.signum() > 0 -> AvatarKind.MINT
+                                signed != null -> AvatarKind.CORAL
+                                else -> AvatarKind.BLUE
+                            })
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(t.description.ifBlank { "(no description)" },
+                                        fontWeight = FontWeight.Bold, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false))
+                                    if (!t.simple) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Surface(shape = CircleShape,
+                                            color = LocalLedger.current.primaryContainer) {
+                                            Text("split", fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = LocalLedger.current.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                        }
                                     }
                                 }
+                                Text("${t.date.dayOfMonth} ${t.date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} · $route",
+                                    color = Muted, fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Text("${t.date} · $route", color = Muted, fontSize = 12.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            MoneyText(
+                                if (signed != null) signedMoney(signed, t.currency)
+                                else money(t.amount, t.currency),
+                                modifier = Modifier.padding(start = 8.dp),
+                                color = when {
+                                    signed == null -> Color.Unspecified
+                                    signed.signum() < 0 -> Danger
+                                    else -> Accent
+                                }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
-                        MoneyText(money(t.amount, t.currency), fontWeight = FontWeight.SemiBold)
                     }
-                    HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 16.dp))
                 }
             }
             item { Spacer(Modifier.height(80.dp)) }
@@ -1577,12 +2055,21 @@ fun AccountPicker(book: Book, label: String, selectedId: String?, includePlaceho
     var filter by remember { mutableStateOf("") }
     val selected = selectedId?.let { book.accounts[it] }
     Box {
-        OutlinedTextField(
+        TextField(
             value = selected?.let { book.fullName(it) } ?: "",
-            onValueChange = {}, readOnly = true, label = { Text(label) },
-            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true })
+            onValueChange = {}, readOnly = true,
+            label = { Text(label, fontSize = 12.5.sp, color = Muted) },
+            textStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                color = LocalLedger.current.ink),
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, tint = Muted) },
+            shape = RoundedCornerShape(18.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Card, unfocusedContainerColor = Card,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent),
+            modifier = Modifier.fillMaxWidth()
+                .border(1.5.dp, DividerColor, RoundedCornerShape(18.dp))
+                .clickable { expanded = true })
         // transparent overlay to catch taps (read-only field swallows them)
         Box(Modifier.matchParentSize().clickable { expanded = true })
     }
@@ -1619,10 +2106,18 @@ fun AccountPicker(book: Book, label: String, selectedId: String?, includePlaceho
 fun SimpleDropdown(label: String, options: List<String>, selected: String, onPick: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded, { expanded = it }) {
-        OutlinedTextField(selected, {}, readOnly = true, label = { Text(label) },
+        TextField(selected, {}, readOnly = true,
+            label = { Text(label, fontSize = 12.5.sp, color = Muted) },
+            textStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                color = LocalLedger.current.ink),
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.menuAnchor().fillMaxWidth())
+            shape = RoundedCornerShape(18.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Card, unfocusedContainerColor = Card,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent),
+            modifier = Modifier.menuAnchor().fillMaxWidth()
+                .border(1.5.dp, DividerColor, RoundedCornerShape(18.dp)))
         ExposedDropdownMenu(expanded, { expanded = false }) {
             options.forEach { o ->
                 DropdownMenuItem(text = { Text(o) }, onClick = { onPick(o); expanded = false })
@@ -1727,19 +2222,25 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
     // Full-height bottom sheet (was an AlertDialog): amount first,
     // From -> To with swap, sticky Add bar. Same fields and save path.
     ModalBottomSheet(onDismissRequest = onDone, sheetState = sheetState,
-        containerColor = Card) {
+        containerColor = Bg, shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)) {
         Column(Modifier.fillMaxHeight(0.94f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(if (existing == null) "New transaction" else "Edit transaction",
-                    fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                    letterSpacing = (-0.4).sp,
                     modifier = Modifier.weight(1f))
-                IconButton(onClick = onDone) { Icon(Icons.Filled.Close, "Close") }
+                Surface(shape = CircleShape, color = Card, shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, DividerColor)) {
+                    IconButton(onClick = onDone, Modifier.size(44.dp)) {
+                        Icon(Icons.Filled.Close, "Close")
+                    }
+                }
             }
             LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp)) {
                 item {
                     if (!simple) {
-                        Surface(shape = RoundedCornerShape(14.dp), color = WarningContainer,
+                        Surface(shape = CircleShape, color = WarningContainer,
                             modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(12.dp)) {
                                 Icon(Icons.Filled.WarningAmber, null, tint = Warning,
@@ -1765,21 +2266,27 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                     if (existing == null && simple) {
                         Row {
                             Button(onClick = { cameraLauncher.launch(null) }, enabled = !ocrBusy,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Tonal,
-                                    contentColor = LocalLedger.current.ink),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LocalLedger.current.primaryContainer,
+                                    contentColor = LocalLedger.current.onPrimaryContainer),
+                                contentPadding = PaddingValues(vertical = 14.dp),
                                 modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.PhotoCamera, null, tint = Accent)
-                                Spacer(Modifier.width(6.dp)); Text("Photo receipt")
+                                Icon(Icons.Filled.PhotoCamera, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Camera receipt", fontWeight = FontWeight.ExtraBold)
                             }
                             Spacer(Modifier.width(8.dp))
                             Button(onClick = { galleryLauncher.launch("image/*") }, enabled = !ocrBusy,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Tonal,
-                                    contentColor = LocalLedger.current.ink),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LocalLedger.current.primaryContainer,
+                                    contentColor = LocalLedger.current.onPrimaryContainer),
+                                contentPadding = PaddingValues(vertical = 14.dp),
                                 modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Image, null, tint = Accent)
-                                Spacer(Modifier.width(6.dp)); Text("From gallery")
+                                Icon(Icons.Filled.Image, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Gallery", fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         if (ocrBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Accent)
@@ -1794,84 +2301,107 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                         Spacer(Modifier.height(6.dp))
                     }
                     if (simple) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(amountText, { amountText = it }, label = { Text("Amount") },
-                                textStyle = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"),
-                                shape = RoundedCornerShape(16.dp),
+                        // Mockup amount field: currency chip, 46sp centred,
+                        // borderless on the sheet background.
+                        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(shape = CircleShape,
+                                color = LocalLedger.current.primaryContainer,
+                                onClick = {
+                                    val opts = listOf("PHP", "BRL", "USD", "EUR")
+                                    currency = opts[(opts.indexOf(currency) + 1) % opts.size]
+                                }) {
+                                Text("${currencySymbol(currency)} $currency ⌄",
+                                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 14.sp,
+                                    color = LocalLedger.current.onPrimaryContainer)
+                            }
+                            TextField(amountText, { amountText = it },
+                                placeholder = { Text("0.00", fontSize = 46.sp,
+                                    fontWeight = FontWeight.Bold, color = Muted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()) },
+                                textStyle = TextStyle(fontSize = 46.sp, lineHeight = 50.sp,
+                                    fontWeight = FontWeight.Bold, letterSpacing = (-1.6).sp,
+                                    textAlign = TextAlign.Center,
+                                    fontFeatureSettings = "tnum",
+                                    color = LocalLedger.current.ink),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1.4f), singleLine = true)
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.weight(1f)) {
-                                SimpleDropdown("Currency", listOf("PHP", "BRL", "USD", "EUR"), currency) { currency = it }
-                            }
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth())
                         }
-                        Spacer(Modifier.height(12.dp))
-                        AccountPicker(book, "From account (money out)", fromId) { fromId = it.id }
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.ArrowDownward, null, tint = Muted,
-                                modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Surface(shape = CircleShape, color = Tonal) {
-                                IconButton(onClick = { val t = fromId; fromId = toId; toId = t },
-                                    modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Filled.SwapVert, "Swap From and To", tint = Accent)
-                                }
-                            }
-                        }
-                        AccountPicker(book, "To account (money in / category)", toId) { toId = it.id }
-                        Spacer(Modifier.height(6.dp))
-                        Text("Money leaves From and arrives in To. Expense: bank → category. " +
-                            "Income: income category → bank. Transfer: source → destination.",
-                            color = Muted, fontSize = 11.sp)
                     }
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(description, { description = it },
-                        label = { Text("Description (autofills last category)") },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    TextField(description, { description = it },
+                        label = { Text("Description", fontSize = 12.5.sp, color = Muted) },
+                        textStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            color = LocalLedger.current.ink),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Card, unfocusedContainerColor = Card,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent),
+                        modifier = Modifier.fillMaxWidth()
+                            .border(1.5.dp, Accent, RoundedCornerShape(18.dp)),
+                        singleLine = true)
                     if (simple) {
                         val suggestions = remember(description, fromId) { book.descriptionSuggestions(description, accountId = fromId) }
                             .filter { !it.description.equals(description, true) }
-                        suggestions.forEach { t ->
-                            val toName = t.splits.firstOrNull { it.value.signum() > 0 }
-                                ?.let { book.accounts[it.accountId]?.name } ?: ""
-                            val fromName = t.splits.firstOrNull { it.value.signum() < 0 }
-                                ?.let { book.accounts[it.accountId]?.name } ?: ""
-                            Row(Modifier.fillMaxWidth().clickable { applyHistory(t) }
-                                .padding(vertical = 7.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.History, null, tint = Accent, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(t.description, fontSize = 14.sp)
-                                    Text("$fromName → $toName · last ${t.date} · ${money(t.amount, t.currency)}",
-                                        color = Muted, fontSize = 11.sp)
+                        if (suggestions.isNotEmpty()) {
+                            Row(Modifier.padding(top = 8.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                suggestions.take(6).forEach { t ->
+                                    MockChip(t.description) { applyHistory(t) }
                                 }
                             }
                         }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(dateText, { dateText = it }, label = { Text("Date (yyyy-mm-dd)") },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f), singleLine = true)
-                        IconButton(onClick = { showDatePicker = true }) {
-                            Icon(Icons.Filled.CalendarMonth, "Pick date", tint = Accent)
+                        Spacer(Modifier.height(14.dp))
+                        AccountPicker(book, "From · money leaves", fromId) { fromId = it.id }
+                        Box(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            contentAlignment = Alignment.Center) {
+                            Surface(shape = CircleShape,
+                                color = LocalLedger.current.primaryContainer,
+                                onClick = { val t = fromId; fromId = toId; toId = t }) {
+                                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.SwapVert, "Swap From and To",
+                                        tint = LocalLedger.current.onPrimaryContainer)
+                                }
+                            }
                         }
+                        AccountPicker(book, "To · money arrives", toId) { toId = it.id }
+                        Spacer(Modifier.height(6.dp))
+                        Text("For an expense, choose bank → category. " +
+                            "Income: income category → bank. Transfer: source → destination.",
+                            color = Muted, fontSize = 12.5.sp, lineHeight = 18.sp)
                     }
-                    if (simple) {
-                        if (showMemo) {
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(memo, { memo = it }, label = { Text("Memo (optional)") },
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth())
-                        } else {
-                            TextButton(onClick = { showMemo = true }) { Text("Add memo") }
-                        }
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val parsedDate = try { LocalDate.parse(dateText) } catch (e: Exception) { null }
+                        MockChip("▦ " + (parsedDate?.format(
+                            DateTimeFormatter.ofPattern("EEE · d MMM yyyy")) ?: dateText),
+                            selected = true) { showDatePicker = true }
+                        if (simple && !showMemo)
+                            MockChip("＋ Add memo") { showMemo = true }
+                    }
+                    if (simple && showMemo) {
+                        Spacer(Modifier.height(10.dp))
+                        TextField(memo, { memo = it },
+                            label = { Text("Memo (optional)", fontSize = 12.5.sp, color = Muted) },
+                            textStyle = TextStyle(fontSize = 16.sp,
+                                color = LocalLedger.current.ink),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Card, unfocusedContainerColor = Card,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent),
+                            modifier = Modifier.fillMaxWidth()
+                                .border(1.5.dp, DividerColor, RoundedCornerShape(18.dp)))
                     }
                     if (error.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -1884,23 +2414,18 @@ fun TxnEditor(state: AppState, existing: Txn?, presetAccountId: String?, onDone:
                     Spacer(Modifier.height(16.dp))
                 }
             }
-            HorizontalDivider(color = DividerColor)
             Row(Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (existing != null) TextButton(onClick = { confirmDelete = true }) {
-                    Text("Delete", color = Danger)
+                    Text("Delete", color = Danger, fontWeight = FontWeight.ExtraBold)
                 }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDone) { Text("Cancel") }
+                TextButton(onClick = onDone) {
+                    Text("Cancel", color = Accent, fontWeight = FontWeight.ExtraBold)
+                }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { saveTxn() }, shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent,
-                        contentColor = OnAccent),
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (existing == null) "Add transaction" else "Save changes",
-                        fontWeight = FontWeight.SemiBold)
-                }
+                PrimaryPill(if (existing == null) "Add transaction" else "Save changes",
+                    Modifier.weight(1f)) { saveTxn() }
             }
         }
     }
@@ -1980,7 +2505,7 @@ fun ReportsScreen(state: AppState) {
     val book = state.book ?: return
     val ctx = LocalContext.current
     @Suppress("UNUSED_EXPRESSION") state.version
-    var cfg by remember { mutableStateOf(ReportConfig()) }
+    var cfg by remember { mutableStateOf(ReportConfig(months = 6)) }
     var savedNames by remember { mutableStateOf(
         state.prefs.get("reportNames").split("|").filter { it.isNotBlank() }) }
     var showAccountPick by remember { mutableStateOf(false) }
@@ -2010,6 +2535,72 @@ fun ReportsScreen(state: AppState) {
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MockChip("Monthly summary",
+                    cfg.kind == ReportKind.INCOME_VS_EXPENSE) {
+                    cfg = cfg.copy(kind = ReportKind.INCOME_VS_EXPENSE) }
+                MockChip("Top expenses",
+                    cfg.kind == ReportKind.EXPENSE_CATEGORIES) {
+                    cfg = cfg.copy(kind = ReportKind.EXPENSE_CATEGORIES) }
+                MockChip("＋ Save") { saveConfig() }
+            }
+        }
+        if (result == null || result.seriesNames.isEmpty()) {
+            item { Text("No data for this setup. Pick accounts / check the currency.",
+                Modifier.padding(16.dp), color = Muted) }
+        } else {
+            item {
+                LedgerCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(cfg.kind.label.uppercase(), fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.1.sp, color = Muted)
+                            Text("Last ${cfg.months} months", fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 3.dp))
+                        }
+                        MockChip("${currencySymbol(cfg.currency)} ${cfg.currency}⌄") {
+                            val opts = listOf("PHP", "BRL", "USD", "EUR")
+                            cfg = cfg.copy(currency =
+                                opts[(opts.indexOf(cfg.currency) + 1) % opts.size])
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    ReportChart(result)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        result.seriesNames.forEachIndexed { i, name ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(
+                                    if (i == 0) Accent
+                                    else if (i == 1) LocalLedger.current.expense
+                                    else ChartColors[i % ChartColors.size]))
+                                Spacer(Modifier.width(6.dp))
+                                Text(name, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(6.dp))
+                                MoneyText(money(result.total(i), cfg.currency),
+                                    fontSize = 13.sp, color = Muted)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    SecondaryPill("⇪ Share CSV") {
+                        val csv = result.toCsv(cfg.currency)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "${cfg.name} (${cfg.currency})")
+                            putExtra(Intent.EXTRA_TEXT, csv)
+                        }
+                        ctx.startActivity(Intent.createChooser(send, "Share report CSV"))
+                    }
+                }
+            }
+        item { SectionLabel("Report setup") }
+        item {
             SectionCard("Month-by-month report") {
                 SimpleDropdown("Report", ReportKind.entries.map { it.label }, cfg.kind.label) { label ->
                     cfg = cfg.copy(kind = ReportKind.entries.first { it.label == label })
@@ -2038,8 +2629,8 @@ fun ReportsScreen(state: AppState) {
                 if (cfg.kind == ReportKind.CUSTOM_ACCOUNTS || cfg.kind == ReportKind.BALANCE_TREND) {
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { showAccountPick = true },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Tonal,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = LocalLedger.current.primaryContainer,
                             contentColor = LocalLedger.current.ink)) {
                         Icon(Icons.Filled.Checklist, null, tint = Accent); Spacer(Modifier.width(8.dp))
                         Text(if (cfg.accountIds.isEmpty()) "Choose accounts"
@@ -2062,7 +2653,7 @@ fun ReportsScreen(state: AppState) {
                     OutlinedTextField(cfg.name, { cfg = cfg.copy(name = it) },
                         label = { Text("Report name") }, singleLine = true, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { saveConfig() }, shape = RoundedCornerShape(14.dp),
+                    Button(onClick = { saveConfig() }, shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent,
                             contentColor = OnAccent)) { Text("Save") }
                 }
@@ -2070,51 +2661,13 @@ fun ReportsScreen(state: AppState) {
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         savedNames.forEach { n ->
-                            FilterChip(selected = cfg.name == n,
-                                onClick = { loadConfig(n) }, label = { Text(n) },
-                                modifier = Modifier.padding(end = 6.dp))
+                            MockChip(n, cfg.name == n) { loadConfig(n) }
+                            Spacer(Modifier.width(6.dp))
                         }
                     }
                 }
             }
         }
-        if (result == null || result.seriesNames.isEmpty()) {
-            item { Text("No data for this setup. Pick accounts / check the currency.",
-                Modifier.padding(16.dp), color = Muted) }
-        } else {
-            item {
-                SectionCard("${cfg.kind.label} · ${cfg.currency}") {
-                    ReportChart(result)
-                    Spacer(Modifier.height(8.dp))
-                    result.seriesNames.forEachIndexed { i, name ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(12.dp).background(
-                                ChartColors[i % ChartColors.size], RoundedCornerShape(3.dp)))
-                            Spacer(Modifier.width(8.dp))
-                            Text(name, Modifier.weight(1f), fontSize = 13.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            MoneyText(money(result.total(i), cfg.currency),
-                                fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = {
-                        val csv = result.toCsv(cfg.currency)
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "${cfg.name} (${cfg.currency})")
-                            putExtra(Intent.EXTRA_TEXT, csv)
-                        }
-                        ctx.startActivity(Intent.createChooser(send, "Share report CSV"))
-                    }, shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Tonal,
-                            contentColor = LocalLedger.current.ink)) {
-                        Icon(Icons.Filled.Share, null, tint = Accent); Spacer(Modifier.width(8.dp))
-                        Text("Share / export CSV")
-                    }
-                }
-            }
             item {
                 SectionCard("Monthly table") {
                     Column(Modifier.horizontalScroll(rememberScrollState())) {
@@ -2193,6 +2746,8 @@ fun ReportsScreen(state: AppState) {
 @Composable
 fun ReportChart(result: ReportResult) {
     val axisColor = DividerColor
+    val palette = LocalLedger.current
+    val seriesColors = listOf(palette.primary, palette.expense) + ChartColors.drop(2)
     val all = result.values.flatten()
     val maxV = all.maxOfOrNull { it.abs() }?.toFloat()?.takeIf { it > 0 } ?: 1f
     val hasNegative = all.any { it.signum() < 0 }
@@ -2212,8 +2767,9 @@ fun ReportChart(result: ReportResult) {
                     if (bh < 1f) return@forEachIndexed
                     val x = mi * groupW + groupW * 0.11f + si * barW
                     val y = if (v.signum() >= 0) zeroY - bh else zeroY
-                    drawRect(ChartColors[si % ChartColors.size],
-                        topLeft = Offset(x, y), size = Size(barW * 0.86f, bh))
+                    drawRoundRect(seriesColors[si % seriesColors.size],
+                        topLeft = Offset(x, y), size = Size(barW * 0.86f, bh),
+                        cornerRadius = CornerRadius(7f, 7f))
                 }
             }
         }
@@ -2225,8 +2781,11 @@ fun ReportChart(result: ReportResult) {
                 else -> 6
             }
             result.months.forEachIndexed { i, m ->
-                Text(if (i % step == 0) "%02d/%02d".format(m.monthValue, m.year % 100) else "",
-                    Modifier.weight(1f), fontSize = 9.sp, color = Muted)
+                Text(if (i % step == 0)
+                        m.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+                     else "",
+                    Modifier.weight(1f), fontSize = 11.sp, color = Muted,
+                    textAlign = TextAlign.Center)
             }
         }
     }

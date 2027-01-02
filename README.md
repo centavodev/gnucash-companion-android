@@ -134,6 +134,14 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.1.1** — Ledger Mint layout now matches the design mockups: card
+  lists with tinted avatars, cash summary hero card, pill search and
+  filter chips, custom header with sync pill, redesigned account
+  detail, transactions, entry sheet, reports, Book, Settings, About
+  and conflict dialog, and every Material colour role pinned to the
+  palette (no stock lavender surfaces). Refresh moved to the Book tab
+  and still asks before discarding unsaved changes. No data or sync
+  behaviour changes.
 - **1.1.0** — Ledger Mint reskin: system light/dark theme (warm paper /
   green ink, switchable in Settings), rounded cards, tabular money
   figures, Settings gear screen with Appearance and About, Cloud tab
