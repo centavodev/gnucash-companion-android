@@ -27,6 +27,8 @@ interface CloudStore {
     suspend fun upload(f: CloudFile, bytes: ByteArray): String?
     /** create timestamped backup next to the book (or backup folder), prune to keep, return backup name */
     suspend fun backup(f: CloudFile, bytes: ByteArray, keep: Int): String
+    /** Backups of this book, newest first. Empty = listing unsupported/none. */
+    suspend fun listBackups(f: CloudFile): List<CloudFile> = emptyList()
 }
 
 fun backupName(bookName: String): String {
@@ -109,6 +111,18 @@ class DriveStore(private val token: String) : CloudStore {
         prune(f, keep)
         return name
     }
+    override suspend fun listBackups(f: CloudFile): List<CloudFile> {
+        val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
+        val q = Http.enc("name contains '$prefix' and trashed = false")
+        val r = Http.req("GET", "https://www.googleapis.com/drive/v3/files?q=$q&fields=files(id,name,modifiedTime,size,parents)&orderBy=modifiedTime desc&pageSize=100", auth)
+        val arr = r.json().optJSONArray("files") ?: JSONArray()
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            CloudFile(o.getString("id"), o.optString("name"), modified = o.optString("modifiedTime"),
+                size = o.optString("size").toLongOrNull() ?: 0,
+                parentId = o.optJSONArray("parents")?.optString(0) ?: "")
+        }.filter { it.name.startsWith(prefix) }
+    }
     private suspend fun prune(f: CloudFile, keep: Int) {
         try {
             val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
@@ -175,6 +189,18 @@ class DropboxStore(private val token: String) : CloudStore {
         } catch (e: Exception) { }
         return name
     }
+    override suspend fun listBackups(f: CloudFile): List<CloudFile> {
+        val dir = f.path.substringBeforeLast('/', "") + "/GnuCash Backups"
+        val list = rpc("files/list_folder", JSONObject().put("path", dir))
+        val entries = list.optJSONArray("entries") ?: JSONArray()
+        val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
+        return (0 until entries.length()).map { entries.getJSONObject(it) }
+            .filter { it.optString("name").startsWith(prefix) }
+            .map { CloudFile(it.optString("id"), it.optString("name"),
+                it.optString("path_display"), it.optString("server_modified"),
+                it.optLong("size")) }
+            .sortedByDescending { it.name }
+    }
 }
 
 // ---------------- OneDrive (Microsoft Graph) ----------------
@@ -218,6 +244,17 @@ class OneDriveStore(private val token: String) : CloudStore {
             backups.drop(keep).forEach { Http.req("DELETE", "$base/items/${it.getString("id")}", auth) }
         } catch (e: Exception) { }
         return name
+    }
+    override suspend fun listBackups(f: CloudFile): List<CloudFile> {
+        val parent = if (f.parentId.isNotBlank()) f.parentId else "root"
+        val r = Http.req("GET", "$base/items/$parent/children?\$select=id,name,size,lastModifiedDateTime&\$top=200", auth)
+        val arr = r.json().optJSONArray("value") ?: JSONArray()
+        val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optString("name").startsWith(prefix) }
+            .map { CloudFile(it.getString("id"), it.optString("name"), "",
+                it.optString("lastModifiedDateTime"), it.optLong("size"), parent) }
+            .sortedByDescending { it.name }
     }
 }
 
@@ -268,6 +305,18 @@ class WebDavStore(private val baseUrl: String, user: String, pass: String) : Clo
         val path = if (dir.isBlank()) name else "$dir/$name"
         Http.req("PUT", url(path), auth, bytes, "application/octet-stream")
         return name
+    }
+    override suspend fun listBackups(f: CloudFile): List<CloudFile> {
+        val dir = f.path.substringBeforeLast('/', "")
+        val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
+        val body = "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:displayname/></d:prop></d:propfind>"
+        val r = Http.req("PROPFIND", url(dir), auth + ("Depth" to "1"), body.toByteArray(), "application/xml")
+        return Regex("<[^>]*href[^>]*>([^<]+)</[^>]*href>").findAll(r.text)
+            .map { java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
+            .map { it.removePrefix(java.net.URI(baseUrl).path.trimEnd('/')).trimStart('/') }
+            .filter { it.substringAfterLast('/').startsWith(prefix) }
+            .map { CloudFile(it, it.substringAfterLast('/'), it) }
+            .sortedByDescending { it.name }.toList()
     }
 }
 

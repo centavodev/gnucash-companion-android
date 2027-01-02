@@ -413,6 +413,35 @@ class AppState(val prefs: Prefs) {
         saveRetries = 0
         if (prefs.getBool("autosave", true)) scheduleAutosave(4_000)
     }
+
+    /** Restore a backup over the current book. Safety order:
+     *  download + parse-validate the backup first, back up the current
+     *  remote version, only then upload the backup and reopen. */
+    fun restoreBackup(backup: CloudFile) {
+        val s = store ?: return; val f = file ?: return
+        if (busy) { status = "Wait — a save/open is still in progress."; return }
+        autosaveJob?.cancel(); pendingSave = false
+        busy = true; status = "Restoring ${backup.name}…"
+        scope.launch {
+            try {
+                val (backupBytes, _) = s.download(backup)
+                withContext(Dispatchers.Default) { Book.parse(backupBytes) } // validate
+                val (remoteBytes, _) = s.download(f)
+                val keep = prefs.getInt("backupKeep", 50)
+                lastBackup = s.backup(f, remoteBytes, keep)
+                s.upload(f, backupBytes)
+                busy = false
+                status = "Restored ${backup.name}; previous version backed up as $lastBackup"
+                openBook(s, f, refreshing = true)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Throwable) {
+                saveFailed = true
+                status = "Restore failed: ${e.message ?: e.javaClass.simpleName}. " +
+                    "Your current book was not overwritten unless the upload had already started."
+                busy = false; touch()
+            }
+        }
+    }
 }
 
 class OpenBookDocument : ActivityResultContract<Unit, Uri?>() {
@@ -1624,6 +1653,10 @@ fun CloudButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVe
 
 @Composable
 fun BackupSettings(state: AppState) {
+    var backups by remember { mutableStateOf<List<CloudFile>?>(null) }
+    var backupError by remember { mutableStateOf("") }
+    var confirmRestore by remember { mutableStateOf<CloudFile?>(null) }
+    val scope = rememberCoroutineScope()
     var keep by remember { mutableStateOf(state.prefs.getInt("backupKeep", 50).toString()) }
     var autosave by remember { mutableStateOf(state.prefs.getBool("autosave", true)) }
     var editingKeep by remember { mutableStateOf(false) }
@@ -1667,11 +1700,67 @@ fun BackupSettings(state: AppState) {
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth())
                 Text("Backups are named BookName.backup-YYYYMMDD-HHMMSS.gnucash next to your book " +
-                    "(Dropbox: a “GnuCash Backups” folder). Older ones beyond the limit are pruned. " +
-                    "To roll back, open a backup file in GnuCash on your PC, or rename it over the book in the cloud.",
+                    "(Dropbox: a “GnuCash Backups” folder; picked file: app backups folder). " +
+                    "Older ones beyond the limit are pruned.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
+        HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 69.dp))
+        Row(Modifier.fillMaxWidth().clickable {
+                val st = state.store; val f = state.file
+                if (st == null || f == null) { backupError = "Open a book first." }
+                else scope.launch {
+                    backupError = ""
+                    try { backups = st.listBackups(f) }
+                    catch (e: Exception) { backupError = e.message ?: "Couldn't list backups" }
+                }
+            }.padding(horizontal = 15.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            AvatarChip(Icons.Filled.History, AvatarKind.BLUE)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Backup history", fontWeight = FontWeight.Bold)
+                Text(when {
+                        backupError.isNotBlank() -> backupError
+                        backups == null -> "Tap to list backups of this book"
+                        backups!!.isEmpty() -> "No backups found for this book"
+                        else -> "${backups!!.size} backup(s), newest first"
+                    }, color = if (backupError.isNotBlank()) Danger else Muted,
+                    fontSize = 12.5.sp)
+            }
+            Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+        }
+        backups?.take(20)?.forEach { b ->
+            HorizontalDivider(color = DividerColor, modifier = Modifier.padding(start = 15.dp))
+            Row(Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(b.name, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(b.modified, if (b.size > 0) "${b.size / 1024} KB" else "")
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        color = Muted, fontSize = 11.5.sp)
+                }
+                TextButton(onClick = { confirmRestore = b }, enabled = !state.busy) {
+                    Text("Restore", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+    confirmRestore?.let { b ->
+        AlertDialog(onDismissRequest = { confirmRestore = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("“${b.name}” will replace the current book" +
+                (if (state.book?.dirty == true) ", including unsaved changes" else "") +
+                ". The current cloud version is backed up first, so this can be undone.") },
+            confirmButton = {
+                TextButton(onClick = { confirmRestore = null; state.restoreBackup(b) }) {
+                    Text("Restore", color = Danger, fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = null }) { Text("Cancel") }
+            })
     }
 }
 
@@ -2092,7 +2181,7 @@ fun AccountScreen(state: AppState, accountId: String, onBack: () -> Unit,
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit,
                        onDuplicateTxn: (Txn) -> Unit) {
@@ -2100,15 +2189,66 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit,
     @Suppress("UNUSED_EXPRESSION") state.version
     var query by remember { mutableStateOf("") }
     var menuTxn by remember { mutableStateOf<Txn?>(null) }
-    val list = remember(query, state.version) {
-        book.txns.filter {
-            query.isBlank() || it.description.contains(query, true) ||
-            it.splits.any { s -> book.accounts[s.accountId]?.name?.contains(query, true) == true }
+    var typeFilter by remember { mutableStateOf("All") } // All/Expenses/Income/Transfers
+    var periodFilter by remember { mutableStateOf("All time") }
+    var minAmount by remember { mutableStateOf("") }
+    var maxAmount by remember { mutableStateOf("") }
+    val list = remember(query, typeFilter, periodFilter, minAmount, maxAmount, state.version) {
+        val today = LocalDate.now()
+        val from = when (periodFilter) {
+            "This month" -> today.withDayOfMonth(1)
+            "Last 3 months" -> today.minusMonths(3)
+            "This year" -> today.withDayOfYear(1)
+            else -> null
+        }
+        val min = minAmount.replace(",", "").toBigDecimalOrNull()
+        val max = maxAmount.replace(",", "").toBigDecimalOrNull()
+        book.txns.filter { t ->
+            val types = t.splits.mapNotNull { book.accounts[it.accountId]?.type }.toSet()
+            (query.isBlank() || t.description.contains(query, true) ||
+                t.splits.any { sp -> book.accounts[sp.accountId]?.name?.contains(query, true) == true }) &&
+            when (typeFilter) {
+                "Expenses" -> "EXPENSE" in types
+                "Income" -> "INCOME" in types
+                "Transfers" -> "EXPENSE" !in types && "INCOME" !in types
+                else -> true
+            } &&
+            (from == null || !t.date.isBefore(from)) &&
+            (min == null || t.amount >= min) &&
+            (max == null || t.amount <= max)
         }.sortedByDescending { it.date }.take(500)
     }
     Column(Modifier.fillMaxSize()) {
         SearchPill(query, "Search descriptions or accounts") {
             query = it; state.accountsQuery = it
+        }
+        FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("All", "Expenses", "Income", "Transfers").forEach { f ->
+                MockChip(f, typeFilter == f) { typeFilter = f }
+            }
+            listOf("All time", "This month", "Last 3 months", "This year").forEach { f ->
+                MockChip(f, periodFilter == f) { periodFilter = f }
+            }
+        }
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(minAmount, { minAmount = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                label = { Text("Min amount") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
+            OutlinedTextField(maxAmount, { maxAmount = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                label = { Text("Max amount") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
+            if (typeFilter != "All" || periodFilter != "All time" ||
+                minAmount.isNotBlank() || maxAmount.isNotBlank()) {
+                TextButton(onClick = {
+                    typeFilter = "All"; periodFilter = "All time"
+                    minAmount = ""; maxAmount = ""
+                }) { Text("Clear", fontWeight = FontWeight.ExtraBold) }
+            }
         }
         Text("Showing ${list.size} most recent entries",
             Modifier.padding(horizontal = 22.dp, vertical = 2.dp),
@@ -2116,7 +2256,9 @@ fun TransactionsScreen(state: AppState, onEditTxn: (Txn) -> Unit,
         LazyColumn(Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 112.dp)) {
             if (list.isEmpty()) item {
-                Text(if (query.isNotBlank()) "No transactions match “$query”."
+                Text(if (query.isNotBlank() || typeFilter != "All" ||
+                        periodFilter != "All time" || minAmount.isNotBlank() ||
+                        maxAmount.isNotBlank()) "No transactions match these filters."
                      else "No transactions yet.",
                     Modifier.padding(24.dp), color = Muted, fontSize = 14.sp)
             }
@@ -2768,6 +2910,9 @@ fun ReportsScreen(state: AppState) {
                 MockChip("Top expenses",
                     cfg.kind == ReportKind.EXPENSE_CATEGORIES) {
                     cfg = cfg.copy(kind = ReportKind.EXPENSE_CATEGORIES) }
+                MockChip("Net worth",
+                    cfg.kind == ReportKind.NET_WORTH) {
+                    cfg = cfg.copy(kind = ReportKind.NET_WORTH) }
                 MockChip("＋ Save") { saveConfig() }
             }
         }

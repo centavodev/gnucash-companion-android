@@ -1,9 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Ledger Mint mark: warm-paper ledger card, mint spine, ascending
+     bars and a gold coin dot. Safe zone: card 32..76 x, 26..82 y. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#2EE6A8"
-        android:pathData="M54,20a34,34 0,1 0,0.01 0zM54,28a26,26 0,1 1,-0.01 0z"/>
-    <path android:fillColor="#2EE6A8"
-        android:pathData="M56.5,34v4.2c4.6,0.7 7.5,3.4 7.5,7.3h-6c0,-2.2 -1.7,-3.5 -4,-3.5c-2.5,0 -4.2,1.3 -4.2,3.2c0,4.6 14.7,2.4 14.7,10.6c0,4.1 -3.2,7 -8,7.7V68h-5v-4.5c-4.9,-0.7 -8,-3.6 -8,-7.8h6c0,2.4 1.9,3.9 4.5,3.9c2.7,0 4.5,-1.4 4.5,-3.4c0,-4.9 -14.7,-2.6 -14.7,-10.8c0,-3.9 3,-6.7 7.7,-7.4V34z"/>
+    <!-- card shadow -->
+    <path android:fillColor="#000000" android:fillAlpha="0.28"
+        android:pathData="M35,29h38a7,7 0,0 1,7 7v40a7,7 0,0 1,-7 7h-38a7,7 0,0 1,-7 -7v-40a7,7 0,0 1,7 -7z"/>
+    <!-- card -->
+    <path android:fillColor="#F7F5EF"
+        android:pathData="M34,26h38a7,7 0,0 1,7 7v40a7,7 0,0 1,-7 7h-38a7,7 0,0 1,-7 -7v-40a7,7 0,0 1,7 -7z"/>
+    <!-- mint spine -->
+    <path android:fillColor="#087F5B"
+        android:pathData="M34,26h6v54h-6a7,7 0,0 1,-7 -7v-40a7,7 0,0 1,7 -7z"/>
+    <!-- header line -->
+    <path android:fillColor="#0E1513"
+        android:pathData="M46,34h24a3,3 0,0 1,0 6h-24a3,3 0,0 1,0 -6z"/>
+    <!-- ledger lines -->
+    <path android:fillColor="#C9D4CC"
+        android:pathData="M46,46h26a2.5,2.5 0,0 1,0 5h-26a2.5,2.5 0,0 1,0 -5z"/>
+    <!-- ascending bars -->
+    <path android:fillColor="#2DD4A7"
+        android:pathData="M46,66v-8a3,3 0,0 1,6 0v8z"/>
+    <path android:fillColor="#12B886"
+        android:pathData="M55,66v-12a3,3 0,0 1,6 0v12z"/>
+    <path android:fillColor="#087F5B"
+        android:pathData="M64,66v-16a3,3 0,0 1,6 0v16z"/>
+    <!-- baseline -->
+    <path android:fillColor="#0E1513"
+        android:pathData="M44,68h30a2,2 0,0 1,0 4h-30a2,2 0,0 1,0 -4z"/>
+    <!-- gold coin -->
+    <path android:fillColor="#F5B84C"
+        android:pathData="M74,70a9,9 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFF3D6"
+        android:pathData="M74,65.5a4.5,4.5 0,1 0,0.01 0z"/>
 </vector>

@@ -26,7 +26,23 @@ class SafFileStore(private val ctx: Context, private val uri: Uri, private val d
         DocumentFile.fromSingleUri(ctx, uri)?.let { "${it.lastModified()}-${it.length()}" }
     }
 
+    override suspend fun listBackups(f: CloudFile): List<CloudFile> = withContext(Dispatchers.IO) {
+        val dir = File(ctx.getExternalFilesDir(null), "backups")
+        val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
+        dir.listFiles()?.filter { it.name.startsWith(prefix) }
+            ?.sortedByDescending { it.name }
+            ?.map { CloudFile(it.absolutePath, it.name, it.absolutePath,
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                    .format(java.util.Date(it.lastModified())), it.length()) }
+            ?: emptyList()
+    }
+
     override suspend fun download(f: CloudFile): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
+        // Backup history entries are local files in app external storage.
+        if (f.id.startsWith("/") && f.name.contains(".backup-")) {
+            val file = File(f.id)
+            return@withContext file.readBytes() to "${file.lastModified()}-${file.length()}"
+        }
         // Ask the provider (Drive app) to refresh its cached copy first;
         // without this, openInputStream can hand back a stale local copy
         // and Refresh looks like it did nothing. Best-effort: some

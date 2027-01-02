@@ -134,6 +134,13 @@ The APK is ~58 MB, mostly the on-device ML Kit OCR model.
 
 ## Changelog
 
+- **1.3.0** — Transaction filters (type, period, min/max amount,
+  combining with search), a Net worth report (assets, liabilities
+  and net, cumulative, in the selected currency — accounts in other
+  currencies are not converted), backup history in Settings with
+  restore (the backup is validated and the current version backed
+  up before anything is overwritten), and a new Ledger Mint launcher
+  icon with a monochrome themed-icon variant.
 - **1.2.0** — Hide balances (eye toggle in the header, or
   Settings → Privacy) masks every amount in the app. Long-press a
   transaction to duplicate it (prefilled, dated today) or save it as

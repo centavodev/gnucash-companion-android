@@ -8,7 +8,8 @@ enum class ReportKind(val label: String) {
     EXPENSE_CATEGORIES("Expenses by category"),
     INCOME_CATEGORIES("Income by category"),
     CUSTOM_ACCOUNTS("Custom accounts (monthly change)"),
-    BALANCE_TREND("Account balance over time")
+    BALANCE_TREND("Account balance over time"),
+    NET_WORTH("Net worth over time")
 }
 
 data class ReportConfig(
@@ -107,6 +108,29 @@ object Reports {
                     vals.add(months.indices.map { i -> rest.fold(BigDecimal.ZERO) { acc, e -> acc + e.value[i] } })
                 }
                 ReportResult(months, names, vals)
+            }
+            ReportKind.NET_WORTH -> {
+                // Assets + liabilities (liability balances are negative),
+                // own-currency accounts only; no invented FX conversion.
+                val assetTypes = setOf("ASSET", "BANK", "CASH", "STOCK", "MUTUAL")
+                val liabilityTypes = setOf("LIABILITY", "CREDIT")
+                fun series(types: Set<String>): List<BigDecimal> {
+                    val monthly = blank(); var opening = BigDecimal.ZERO
+                    val start = months.first().atDay(1)
+                    for (t in book.txns) for (sp in t.splits) {
+                        val a = book.accounts[sp.accountId] ?: continue
+                        if (a.type !in types || a.commodityId != cfg.currency) continue
+                        if (t.date < start) opening += sp.quantity
+                        else idx[YearMonth.from(t.date)]?.let { monthly[it] += sp.quantity }
+                    }
+                    var run = opening
+                    return monthly.map { run += it; run }
+                }
+                val assets = series(assetTypes)
+                val liabilities = series(liabilityTypes)
+                val net = months.indices.map { assets[it] + liabilities[it] }
+                ReportResult(months, listOf("Net worth", "Assets", "Liabilities"),
+                    listOf(net, assets, liabilities))
             }
             ReportKind.CUSTOM_ACCOUNTS, ReportKind.BALANCE_TREND -> {
                 val ids = cfg.accountIds.filter { book.accounts.containsKey(it) }

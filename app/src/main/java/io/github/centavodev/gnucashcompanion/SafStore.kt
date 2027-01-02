@@ -62,6 +62,17 @@ class SafStore(private val ctx: Context, private val treeUri: Uri) : CloudStore 
         revision(f)
     }
 
+    override suspend fun listBackups(f: CloudFile): List<CloudFile> = withContext(Dispatchers.IO) {
+        val parent = DocumentFile.fromTreeUri(ctx, Uri.parse(f.parentId)) ?: tree()
+        val prefix = f.name.removeSuffix(".gnucash") + ".backup-"
+        parent?.listFiles()
+            ?.filter { it.name?.startsWith(prefix) == true }
+            ?.sortedByDescending { it.name }
+            ?.map { CloudFile(it.uri.toString(), it.name ?: "", "",
+                "", it.length(), f.parentId) }
+            ?: emptyList()
+    }
+
     override suspend fun backup(f: CloudFile, bytes: ByteArray, keep: Int): String = withContext(Dispatchers.IO) {
         val name = backupName(f.name)
         val parent = DocumentFile.fromTreeUri(ctx, Uri.parse(f.parentId))
